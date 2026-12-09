@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SwarmBudget — Agent FinOps &amp; Budget-Capped Orchestration</title>
+  <meta name="description" content="Fail-closed USD circuit breakers, per-agent cost attribution, and automatic model tiering for multi-agent swarms." />
+  <style>
+    :root { --bg:#0b0f14; --card:#121821; --border:#223042; --ink:#e6edf5; --muted:#9fb0c4; --accent:#38bdf8; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:ui-sans-serif,system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--ink); line-height:1.6; }
+    .wrap { max-width:960px; margin:0 auto; padding:48px 20px 80px; }
+    .badge { display:inline-block; padding:4px 10px; border:1px solid var(--accent); color:var(--accent); border-radius:999px; font-size:12px; font-weight:600; }
+    h1 { font-size:clamp(30px,5vw,46px); line-height:1.15; margin:16px 0 12px; }
+    .lead { color:var(--muted); font-size:18px; max-width:720px; }
+    .cta-row { display:flex; flex-wrap:wrap; gap:12px; margin:28px 0 40px; }
+    .btn { display:inline-block; padding:12px 18px; border-radius:8px; text-decoration:none; font-weight:600; }
+    .btn-primary { background:var(--accent); color:#082f49; }
+    .btn-ghost { border:1px solid var(--border); color:var(--ink); }
+    pre { background:#06090d; border:1px solid var(--border); border-radius:10px; padding:16px; overflow:auto; font-size:13px; }
+    .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:18px; margin:32px 0; }
+    .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:22px; }
+    .price { font-size:30px; font-weight:700; margin:8px 0; }
+    .muted { color:var(--muted); font-size:14px; }
+    footer { margin-top:56px; padding-top:24px; border-top:1px solid var(--border); color:var(--muted); font-size:13px; }
+    footer a { color:var(--ink); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <span class="badge">V02 · Open-Source MIT Plugin + Multi-Provider Agent FinOps</span>
+    <h1>Hard USD circuit breakers for multi-agent swarms.</h1>
+    <p class="lead">SwarmBudget pairs parallel agent orchestration with deterministic per-task and total USD spend caps, per-role cost attribution, and automatic model tier downgrade before runaway loops burn your API bill.</p>
+    <div class="cta-row">
+      <a class="btn btn-primary" href="https://github.com/up2itnow0822/a0-parallel-swarm-plugin">Get Free OSS Plugin (v1.1.0)</a>
+      <a class="btn btn-ghost" href="https://github.com/up2itnow0822/a0-parallel-swarm-plugin/issues/new?title=SwarmBudget%20Pro%20%2F%20Team%20Onboarding">Request Pro / Team Onboarding</a>
+    </div>
+
+    <h2>Deterministic USD Spend Guard</h2>
+    <pre><code>from python.helpers.finops import SwarmBudgetTracker
+
+tracker = SwarmBudgetTracker(total_usd_cap=5.0, per_task_usd_cap=1.5)
+tracker.record_usage(
+    task_id="research-1",
+    agent_role="scout",
+    model="openai/gpt-4o-mini",
+    input_tokens=25_000,
+    output_tokens=8_000,
+)</code></pre>
+
+    <h2>Transparent Pricing</h2>
+    <div class="grid">
+      <div class="card">
+        <h3>OSS Plugin</h3>
+        <div class="price">$0<span class="muted">/mo</span></div>
+        <p class="muted">Local Agent Zero parallel swarm plugin, token caps, and <code>SwarmBudgetTracker</code> FinOps module (MIT).</p>
+      </div>
+      <div class="card">
+        <h3>Pro FinOps</h3>
+        <div class="price">$39<span class="muted">/mo</span></div>
+        <p class="muted">Live multi-provider spend caps, per-agent cost attribution, auto-model tiering, and Slack circuit-breaker alerts.</p>
+      </div>
+      <div class="card">
+        <h3>Team Studio</h3>
+        <div class="price">$179<span class="muted">/mo</span></div>
+        <p class="muted">Multi-workspace FinOps dashboard, budget policies by bot role, and weekly token-waste reports.</p>
+      </div>
+    </div>
+
+    <footer>
+      <p><strong>AI Agent Economy LLC</strong> · Non-custodial software billed via Stripe Checkout / GitHub Marketplace. Cancel online anytime with one click.</p>
+      <p>Privacy: Local plugin execution stays on your machine; hosted FinOps collects only usage telemetry you explicitly configure. Support: <a href="https://github.com/up2itnow0822/a0-parallel-swarm-plugin/issues">GitHub Issues</a>.</p>
+    </footer>
+  </div>
+</body>
+</html>

@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.0] - 2026-12-08
+
+### Added
+- **SwarmBudget FinOps engine** (`python/helpers/finops.py`): multi-provider USD spend tracking, per-agent/per-task attribution, fail-closed `BudgetExceededError` circuit breakers, automatic model-tier downgrade near cap, and Slack/webhook alert payloads.
+- Added `tests/test_finops.py` (4 unit tests; 93 total passing).
+- Added USD budget defaults to `default_config.yaml` and SwarmBudget plans to `README.md`.
+
 ## [1.0.1] - 2026-04-03
 
 ### Added

@@ -21,3 +21,8 @@ backpressure_threshold: 0.8
 
 # Enable shared memory between parallel agents (federated learning)
 shared_memory: true
+
+# SwarmBudget FinOps USD circuit breakers (fail-closed)
+usd_budget: 5.0
+per_task_usd_cap: 1.5
+budget_warning_threshold: 0.8

@@ -228,6 +228,34 @@ S&P 500 closed at 5,180, up 0.8% on the week...
 **Swarm Summary:** 6/6 tasks completed | Total tokens consumed: 47,832
 ```
 
+## SwarmBudget FinOps (USD Circuit Breakers & Attribution)
+
+New in `v1.1.0`: `python/helpers/finops.py` adds multi-provider USD spend tracking, per-agent/per-task cost attribution, fail-closed USD circuit breakers (`BudgetExceededError`), automatic tier downgrade as spend approaches cap, and Slack/webhook-ready alert payloads.
+
+```python
+from python.helpers.finops import SwarmBudgetTracker
+
+tracker = SwarmBudgetTracker(total_usd_cap=5.0, per_task_usd_cap=1.5)
+tracker.record_usage(
+    task_id="market-scan",
+    agent_role="researcher",
+    model="openai/gpt-4o-mini",
+    input_tokens=25_000,
+    output_tokens=8_000,
+)
+print(tracker.attribution_report())
+```
+
+### Plans & Managed FinOps
+
+| Tier | Price | Includes |
+|---|---|---|
+| **OSS Plugin** | `$0/mo` | Local Agent Zero parallel swarm plugin, token caps, `SwarmBudgetTracker` FinOps module (MIT) |
+| **Pro FinOps** | `$39/mo` | Live multi-provider spend caps, per-agent cost attribution dashboard, auto-model tiering, Slack circuit-breaker alerts |
+| **Team Studio** | `$179/mo` | Multi-workspace FinOps dashboard, budget policies by bot role, weekly token-waste reports |
+
+Full details, Terms, Privacy, and self-serve cancellation: [SwarmBudget Product Page](https://up2itnow0822.github.io/a0-parallel-swarm-plugin/) · [GitHub Issues](https://github.com/up2itnow0822/a0-parallel-swarm-plugin/issues) (non-custodial Stripe Checkout & GitHub Marketplace billing; cancel online anytime).
+
 ## Requirements
 
 - Agent Zero (latest version with plugin support)

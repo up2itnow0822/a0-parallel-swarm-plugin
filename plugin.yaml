@@ -1,7 +1,7 @@
 name: parallel_swarm
 title: Parallel Swarm
 description: Run multiple agents in parallel with fan-out/fan-in execution. Task dependency resolution, token budget management, shared memory between agents, and dynamic model routing by complexity.
-version: 1.0.0
+version: 1.1.0
 settings_sections:
   - agent
 per_project_config: false
