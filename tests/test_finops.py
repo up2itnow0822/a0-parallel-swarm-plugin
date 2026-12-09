@@ -1,6 +1,6 @@
 import pytest
 
-from python.helpers.finops import BudgetExceededError, ModelRate, SwarmBudgetTracker
+from plugins.parallel_swarm.python.helpers.finops import BudgetExceededError, ModelRate, SwarmBudgetTracker
 
 
 def test_cost_estimation_and_per_role_attribution():
