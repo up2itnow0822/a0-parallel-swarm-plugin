@@ -258,10 +258,10 @@ class SwarmOrchestrator:
 
         except Exception as e:
             task.status = TaskStatus.FAILED
-            task.error = str(e)
+            task.error = "Subordinate execution failed"
             task.completed_at = datetime.now()
             self.concurrency.adaptive_throttle("error")
-            raise
+            raise RuntimeError(task.error) from None
 
         finally:
             # Release resources

@@ -102,13 +102,20 @@ class SwarmDelegation(Tool):
             return Response(message="Invalid swarm budget configuration", break_loop=False)
 
         # Create orchestrator
-        concurrency = int(max_concurrency or settings.get("max_concurrency", getattr(config, "swarm_max_concurrency", 5)))
-        budget = int(token_budget or settings.get("token_budget", getattr(config, "swarm_token_budget", 100000)))
+        owner_concurrency = int(settings.get("max_concurrency", getattr(config, "swarm_max_concurrency", 5)))
+        owner_tokens = int(settings.get("token_budget", getattr(config, "swarm_token_budget", 100000)))
+        owner_task_tokens = int(settings.get("per_task_budget", getattr(config, "swarm_per_task_budget", 20000)))
+        concurrency = min(int(max_concurrency or owner_concurrency), owner_concurrency)
+        budget = min(int(token_budget or owner_tokens), owner_tokens)
+        if min(concurrency, budget, owner_task_tokens) <= 0 or any(task.token_budget < 0 for task in swarm_tasks):
+            return Response(message="Invalid swarm token or concurrency limit", break_loop=False)
+        for task in swarm_tasks:
+            task.token_budget = min(task.token_budget or owner_task_tokens, owner_task_tokens, budget)
         orchestrator = SwarmOrchestrator(
             parent_agent=self.agent,
             max_concurrency=concurrency,
             token_budget=budget,
-            per_task_budget=settings.get("per_task_budget", getattr(config, "swarm_per_task_budget", 20000)),
+            per_task_budget=min(owner_task_tokens, budget),
             auto_classify=settings.get("auto_classify", getattr(config, "swarm_auto_classify", True)),
             max_cost_usd=usd_limit,
             model_rates=rates,

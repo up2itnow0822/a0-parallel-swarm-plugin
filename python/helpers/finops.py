@@ -72,16 +72,26 @@ def bind_budget(agent, task, budget: RequestBudget, tier_models: dict[str, str])
     original = agent.get_chat_model
     utility = agent.get_utility_model
 
-    def load_model(key):
-        if not isinstance(key, str) or "/" not in key:
+    def revise_model(base, key):
+        if base is None or not isinstance(key, str) or "/" not in key:
             raise ModelBudgetStop("Tier models require a provider/model identifier")
-        from models import get_chat_model
-        provider, name = key.split("/", 1)
-        return get_chat_model(provider, name)
+        if key.split("/", 1)[0] != base.model_name.split("/", 1)[0]:
+            raise ModelBudgetStop("Tier models must use the invoking profile's configured provider")
+        # Clone the existing scoped wrapper; a fresh provider lookup can bind global credentials.
+        if key == base.model_name:
+            return base
+        copy = getattr(base, "model_copy", None)
+        if not callable(copy):
+            raise ModelBudgetStop("The configured model cannot be cloned for tier routing")
+        try:
+            return copy(update={"model_name": key, "kwargs": dict(base.kwargs)})
+        except Exception:
+            raise ModelBudgetStop("Could not clone the configured model for tier routing") from None
 
     def chat():
+        base = original()
         configured = tier_models.get(task.complexity.value)
-        model = load_model(configured) if configured else original()
+        model = revise_model(base, configured) if configured else base
         ledger = budget.usd
         if ledger is not None and model is not None:
             rate = ledger.rates.get(model.model_name)
@@ -94,7 +104,7 @@ def bind_budget(agent, task, budget: RequestBudget, tier_models: dict[str, str])
                             or cheaper.input_per_1m > rate.input_per_1m
                             or cheaper.output_per_1m > rate.output_per_1m):
                         raise ModelBudgetStop(f"No lower-rate {tier} model configured")
-                    model = load_model(candidate)
+                    model = revise_model(base, candidate)
         return BudgetedModel(model, budget, task.id, task.token_budget)
 
     def utility_model():

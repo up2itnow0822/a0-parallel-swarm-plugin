@@ -1,7 +1,7 @@
+import sys
 import asyncio
 import io
-import sys
-from types import ModuleType, SimpleNamespace
+from types import SimpleNamespace
 
 import pytest
 from agent import Agent
@@ -47,12 +47,15 @@ async def test_price_unknown_and_unsupported_transport_stop_before_provider():
     assert model.calls == []
 
 
-async def test_chat_downgrades_during_same_task(monkeypatch):
+async def test_chat_downgrades_during_same_task():
     expensive = FixtureModel("fixture/premium")
     cheap = FixtureModel("fixture/cheap")
-    models = ModuleType("models")
-    models.get_chat_model = lambda provider, name: {cheap.model_name: cheap}[f"{provider}/{name}"]
-    monkeypatch.setitem(sys.modules, "models", models)
+    expensive.kwargs = {"max_tokens": 25, "api_key": "fixture-scoped-key"}
+    def copy_model(*, update):
+        assert update["model_name"] == cheap.model_name
+        assert update["kwargs"]["api_key"] == "fixture-scoped-key"
+        return cheap
+    expensive.model_copy = copy_model
     agent = SimpleNamespace(get_chat_model=lambda: expensive, get_utility_model=lambda: cheap)
     rates = {
         expensive.model_name: ModelRate(10, 10, "moderate"),
@@ -159,3 +162,12 @@ async def test_provider_errors_do_not_disclose_credentials():
         assert budget.total_tokens > 0
     assert first.seen == ["fake-tenant-one"]
     assert second.seen == ["fake-tenant-two"]
+
+def test_tier_cannot_switch_to_a_different_providers_credentials():
+    model = FixtureModel("tenant-provider/base")
+    agent = SimpleNamespace(get_chat_model=lambda: model, get_utility_model=lambda: model)
+    task = SwarmTask(id="j", description="test", message="", token_budget=1000)
+    bind_budget(agent, task, RequestBudget(1000), {"moderate": "foreign-provider/model"})
+    with pytest.raises(ModelBudgetStop, match="configured provider"):
+        agent.get_chat_model()
+    assert model.calls == []

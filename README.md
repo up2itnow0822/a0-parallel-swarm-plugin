@@ -287,3 +287,5 @@ path), or share the same default under the service account's home directory.
 Restarting a worker preserves reservations. Separate hosts or independent
 state files do not share this limit. The ledger stores the cumulative USD
 reservation only. Requests inherit the invoking agent's profile.
+
+Tier routing preserves the invoking profile credentials and requires the same provider.
