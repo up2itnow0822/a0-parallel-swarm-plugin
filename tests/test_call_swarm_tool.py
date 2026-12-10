@@ -61,7 +61,7 @@ class TestSwarmDelegationTool:
 
         # Patch the orchestrator's dispatch to avoid real agent creation
         with patch(
-            "plugins.parallel_swarm.python.helpers.swarm.SwarmOrchestrator.dispatch",
+            "usr.plugins.parallel_swarm.python.helpers.swarm.SwarmOrchestrator.dispatch",
             new_callable=AsyncMock,
             return_value={"t1": "BTC analysis done", "t2": "ETH analysis done"},
         ) as mock_dispatch:
@@ -77,7 +77,7 @@ class TestSwarmDelegationTool:
         ])
 
         with patch(
-            "plugins.parallel_swarm.python.helpers.swarm.SwarmOrchestrator.dispatch",
+            "usr.plugins.parallel_swarm.python.helpers.swarm.SwarmOrchestrator.dispatch",
             new_callable=AsyncMock,
             return_value={"t1": "done", "t2": "done"},
         ):
@@ -98,7 +98,7 @@ class TestSwarmDelegationTool:
             return {t.id: "done" for t in tasks}
 
         with patch(
-            "plugins.parallel_swarm.python.helpers.swarm.SwarmOrchestrator.dispatch",
+            "usr.plugins.parallel_swarm.python.helpers.swarm.SwarmOrchestrator.dispatch",
             capture_dispatch,
         ):
             await tool.execute(tasks=tasks_json)
@@ -112,17 +112,17 @@ class TestSwarmDelegationTool:
         ])
 
         with patch(
-            "plugins.parallel_swarm.python.helpers.swarm.SwarmOrchestrator.__init__",
+            "usr.plugins.parallel_swarm.python.helpers.swarm.SwarmOrchestrator.__init__",
             return_value=None,
         ) as mock_init, patch(
-            "plugins.parallel_swarm.python.helpers.swarm.SwarmOrchestrator.dispatch",
+            "usr.plugins.parallel_swarm.python.helpers.swarm.SwarmOrchestrator.dispatch",
             new_callable=AsyncMock,
             return_value={"t1": "done"},
         ), patch(
-            "plugins.parallel_swarm.python.helpers.swarm.SwarmOrchestrator.format_results",
+            "usr.plugins.parallel_swarm.python.helpers.swarm.SwarmOrchestrator.format_results",
             return_value="formatted",
         ), patch(
-            "plugins.parallel_swarm.python.helpers.swarm.SwarmOrchestrator.tasks",
+            "usr.plugins.parallel_swarm.python.helpers.swarm.SwarmOrchestrator.tasks",
             new_callable=lambda: MagicMock(return_value={}),
             create=True,
         ):
@@ -139,7 +139,7 @@ class TestSwarmDelegationTool:
         ])
 
         with patch(
-            "plugins.parallel_swarm.python.helpers.swarm.SwarmOrchestrator.dispatch",
+            "usr.plugins.parallel_swarm.python.helpers.swarm.SwarmOrchestrator.dispatch",
             new_callable=AsyncMock,
             return_value={"t1": "done"},
         ):

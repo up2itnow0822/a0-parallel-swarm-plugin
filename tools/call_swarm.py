@@ -1,17 +1,22 @@
-from python.helpers.tool import Tool, Response
-from plugins.parallel_swarm.python.helpers.swarm import SwarmOrchestrator, SwarmTask, TaskStatus
-from plugins.parallel_swarm.python.helpers.model_router import TaskComplexity
-from python.helpers import dirty_json
-from agent import Agent
+import math
+
+from helpers.tool import Tool, Response
+from usr.plugins.parallel_swarm.python.helpers.swarm import SwarmOrchestrator, SwarmTask, TaskStatus
+from usr.plugins.parallel_swarm.python.helpers.model_router import TaskComplexity
+from usr.plugins.parallel_swarm.swarmbudget import ModelRate
+from helpers import dirty_json
 
 
 class SwarmDelegation(Tool):
     """Dispatch multiple tasks to subordinate agents in parallel."""
 
-    async def execute(self, tasks="", max_concurrency=0, token_budget=0, **kwargs):
+    async def execute(self, tasks="", max_concurrency=0, token_budget=0, max_cost_usd=None, **kwargs):
         config = self.agent.config
+        # Nested swarms would create a second independent budget ledger.
+        if self.agent.get_data("_swarm_task_id"):
+            return Response(message="Nested swarm dispatch is disabled for budgeted tasks.", break_loop=False)
 
-        if not config.swarm_enabled:
+        if not getattr(config, "swarm_enabled", True):
             return Response(
                 message="Swarm mode is disabled in settings.",
                 break_loop=False,
@@ -63,28 +68,38 @@ class SwarmDelegation(Tool):
                 break_loop=False,
             )
 
+        try:
+            usd_limit = float(max_cost_usd) if max_cost_usd is not None else None
+            if usd_limit is not None and (not math.isfinite(usd_limit) or usd_limit < 0):
+                raise ValueError("max_cost_usd must be finite and nonnegative")
+            rates = {
+                key: ModelRate(**rate)
+                for key, rate in (getattr(config, "swarm_model_rates", None) or {}).items()
+            }
+        except (AttributeError, TypeError, ValueError) as error:
+            return Response(message=f"Invalid swarm budget configuration: {error}", break_loop=False)
+
         # Create orchestrator
-        concurrency = int(max_concurrency) if max_concurrency else config.swarm_max_concurrency
-        budget = int(token_budget) if token_budget else config.swarm_token_budget
+        concurrency = int(max_concurrency) if max_concurrency else getattr(config, "swarm_max_concurrency", 5)
+        budget = int(token_budget) if token_budget else getattr(config, "swarm_token_budget", 100000)
         orchestrator = SwarmOrchestrator(
             parent_agent=self.agent,
             max_concurrency=concurrency,
             token_budget=budget,
-            per_task_budget=config.swarm_per_task_budget,
-            auto_classify=config.swarm_auto_classify,
+            per_task_budget=getattr(config, "swarm_per_task_budget", 20000),
+            auto_classify=getattr(config, "swarm_auto_classify", True),
+            max_cost_usd=usd_limit,
+            model_rates=rates,
         )
 
         # Store reference on agent
-        self.agent.set_data(Agent.DATA_NAME_SWARM_ORCHESTRATOR, orchestrator)
+        self.agent.set_data("_swarm_orchestrator", orchestrator)
 
         # Dispatch and collect results
         results = await orchestrator.dispatch(swarm_tasks)
 
         # Format combined response
         formatted = orchestrator.format_results(results)
-
-        # Get usage report for logging
-        usage = await orchestrator.token_pool.get_usage_report()
 
         # Summary line
         completed = sum(1 for t in orchestrator.tasks.values() if t.status == TaskStatus.COMPLETED)
@@ -93,7 +108,9 @@ class SwarmDelegation(Tool):
         summary = f"\n\n---\n**Swarm Summary:** {completed}/{total} tasks completed"
         if failed:
             summary += f", {failed} failed"
-        summary += f" | Total tokens consumed: {usage['total_consumed']}"
+        summary += f" | Tokens reserved: {orchestrator.request_budget.total_tokens}"
+        if orchestrator.request_budget.usd is not None:
+            summary += f" | Estimated USD reserved: ${orchestrator.request_budget.usd.total_spend_usd:.6f}"
 
         return Response(
             message=formatted + summary,

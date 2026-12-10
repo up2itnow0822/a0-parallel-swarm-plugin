@@ -12,7 +12,7 @@ require an exact match against COMPLEX / SIMPLE, otherwise MODERATE.
 import pytest
 from unittest.mock import AsyncMock
 
-from plugins.parallel_swarm.python.helpers.model_router import (
+from usr.plugins.parallel_swarm.python.helpers.model_router import (
     TaskComplexity,
     classify_with_llm,
 )

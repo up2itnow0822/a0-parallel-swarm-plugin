@@ -3,3 +3,8 @@ __pycache__/
 .mypy_cache/
 .ruff_cache/
 .env
+
+.venv/
+build/
+dist/
+*.egg-info/

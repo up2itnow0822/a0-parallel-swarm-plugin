@@ -178,6 +178,12 @@ def _install_a0_stubs():
         def hist_add_tool_result(self, *a, **kw):
             pass
 
+        def get_chat_model(self):
+            return None
+
+        def get_utility_model(self):
+            return None
+
         async def monologue(self):
             return "Mock monologue result"
 
@@ -199,24 +205,27 @@ def _install_a0_stubs():
     init_mod.initialize_agent = lambda: AgentConfig()
     sys.modules["initialize"] = init_mod
 
-    # --- Plugin path aliases (the plugin imports from plugins.parallel_swarm.python.helpers.*) ---
+    # --- Plugin path aliases (the plugin imports from usr.plugins.parallel_swarm.python.helpers.*) ---
     # We make those resolve to the actual files by adding the repo root's parent to sys.path
-    # under the name "plugins.parallel_swarm"
-    plugins_pkg = types.ModuleType("plugins")
+    # under the name "usr.plugins.parallel_swarm"
+    usr_pkg = types.ModuleType("usr")
+    usr_pkg.__path__ = []
+    sys.modules.setdefault("usr", usr_pkg)
+    plugins_pkg = types.ModuleType("usr.plugins")
     plugins_pkg.__path__ = []
-    sys.modules.setdefault("plugins", plugins_pkg)
+    sys.modules.setdefault("usr.plugins", plugins_pkg)
 
-    ps_pkg = types.ModuleType("plugins.parallel_swarm")
+    ps_pkg = types.ModuleType("usr.plugins.parallel_swarm")
     ps_pkg.__path__ = [str(_REPO_ROOT)]
-    sys.modules["plugins.parallel_swarm"] = ps_pkg
+    sys.modules["usr.plugins.parallel_swarm"] = ps_pkg
 
-    ps_python = types.ModuleType("plugins.parallel_swarm.python")
+    ps_python = types.ModuleType("usr.plugins.parallel_swarm.python")
     ps_python.__path__ = [str(_REPO_ROOT / "python")]
-    sys.modules["plugins.parallel_swarm.python"] = ps_python
+    sys.modules["usr.plugins.parallel_swarm.python"] = ps_python
 
-    ps_helpers = types.ModuleType("plugins.parallel_swarm.python.helpers")
+    ps_helpers = types.ModuleType("usr.plugins.parallel_swarm.python.helpers")
     ps_helpers.__path__ = [str(_REPO_ROOT / "python" / "helpers")]
-    sys.modules["plugins.parallel_swarm.python.helpers"] = ps_helpers
+    sys.modules["usr.plugins.parallel_swarm.python.helpers"] = ps_helpers
 
 
 # Install stubs before any test imports
@@ -240,19 +249,19 @@ def mock_agent():
 @pytest.fixture
 def token_pool():
     """Return a fresh TokenPool."""
-    from plugins.parallel_swarm.python.helpers.token_pool import TokenPool
+    from usr.plugins.parallel_swarm.python.helpers.token_pool import TokenPool
     return TokenPool(total_budget=100000, per_task_default=20000)
 
 
 @pytest.fixture
 def concurrency_manager():
     """Return a fresh ConcurrencyManager."""
-    from plugins.parallel_swarm.python.helpers.concurrency import ConcurrencyManager
+    from usr.plugins.parallel_swarm.python.helpers.concurrency import ConcurrencyManager
     return ConcurrencyManager(max_concurrency=3)
 
 
 @pytest.fixture
 def swarm_memory():
     """Return a fresh SwarmMemory."""
-    from plugins.parallel_swarm.python.helpers.swarm_memory import SwarmMemory
+    from usr.plugins.parallel_swarm.python.helpers.swarm_memory import SwarmMemory
     return SwarmMemory()

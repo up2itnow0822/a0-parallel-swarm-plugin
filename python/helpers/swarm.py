@@ -6,11 +6,14 @@ from enum import Enum
 from typing import TYPE_CHECKING, Any
 
 from helpers.print_style import PrintStyle
-from plugins.parallel_swarm.python.helpers.token_pool import TokenPool
-from plugins.parallel_swarm.python.helpers.concurrency import ConcurrencyManager
-from plugins.parallel_swarm.python.helpers.swarm_memory import SwarmMemory
-from plugins.parallel_swarm.python.helpers import model_router
-from plugins.parallel_swarm.python.helpers.model_router import TaskComplexity
+from usr.plugins.parallel_swarm.python.helpers.token_pool import TokenPool
+from usr.plugins.parallel_swarm.python.helpers.concurrency import ConcurrencyManager
+from usr.plugins.parallel_swarm.python.helpers.swarm_memory import SwarmMemory
+from usr.plugins.parallel_swarm.python.helpers import model_router
+from usr.plugins.parallel_swarm.python.helpers.model_router import TaskComplexity
+
+from ...swarmbudget import ModelRate, RequestBudget
+from .finops import ModelBudgetStop, bind_budget
 
 if TYPE_CHECKING:
     from agent import Agent
@@ -62,6 +65,8 @@ class SwarmOrchestrator:
         token_budget: int = 100000,
         per_task_budget: int = 20000,
         auto_classify: bool = True,
+        max_cost_usd: float | None = None,
+        model_rates: dict[str, ModelRate] | None = None,
     ):
         self.parent_agent = parent_agent
         self.max_concurrency = max_concurrency
@@ -75,6 +80,16 @@ class SwarmOrchestrator:
         self.tasks: dict[str, SwarmTask] = {}
         self.agents: dict[str, "Agent"] = {}
         self._cancelled = False
+        self._async_tasks: dict[str, asyncio.Task] = {}
+        self.request_budget = RequestBudget(token_budget, max_cost_usd, rates=model_rates)
+
+    async def _call_extensions(self, name: str, **kwargs):
+        hook = getattr(self.parent_agent, "call_extensions", None)
+        if hook is not None:
+            await hook(name, **kwargs)
+        else:
+            from helpers.extension import call_extensions_async
+            await call_extensions_async(name, self.parent_agent, **kwargs)
 
     async def dispatch(self, tasks: list[SwarmTask]) -> dict[str, str]:
         """Fan-out: dispatch tasks to parallel subordinates.
@@ -89,6 +104,8 @@ class SwarmOrchestrator:
         for task in tasks:
             if not task.id:
                 task.id = str(uuid.uuid4())[:8]
+            if task.id in self.tasks:
+                raise ValueError(f"Duplicate swarm task ID: {task.id}")
             self.tasks[task.id] = task
 
         # Classify complexity if auto-classify enabled
@@ -96,7 +113,7 @@ class SwarmOrchestrator:
             await self._classify_tasks()
 
         # Call pre-dispatch extensions
-        await self.parent_agent.call_extensions(
+        await self._call_extensions(
             "swarm_dispatch_before",
             orchestrator=self,
             tasks=self.tasks,
@@ -115,12 +132,20 @@ class SwarmOrchestrator:
             )
 
             # Execute all tasks in this level concurrently
-            coros = [self._execute_task(task) for task in level_tasks]
-            level_results = await asyncio.gather(*coros, return_exceptions=True)
+            jobs = {task.id: asyncio.create_task(self._execute_task(task)) for task in level_tasks}
+            self._async_tasks.update(jobs)
+            try:
+                level_results = await asyncio.gather(*jobs.values(), return_exceptions=True)
+            finally:
+                for task_id in jobs:
+                    self._async_tasks.pop(task_id, None)
 
             # Process results
             for task, result in zip(level_tasks, level_results):
-                if isinstance(result, Exception):
+                if isinstance(result, asyncio.CancelledError):
+                    task.status = TaskStatus.CANCELLED
+                    results[task.id] = task.error or "Cancelled"
+                elif isinstance(result, Exception):
                     task.status = TaskStatus.FAILED
                     task.error = str(result)
                     task.result = f"Error: {str(result)}"
@@ -132,7 +157,7 @@ class SwarmOrchestrator:
                     results[task.id] = str(result) if result else ""
 
         # Call post-dispatch extensions
-        await self.parent_agent.call_extensions(
+        await self._call_extensions(
             "swarm_dispatch_after",
             orchestrator=self,
             results=results,
@@ -145,10 +170,9 @@ class SwarmOrchestrator:
         from agent import Agent, UserMessage
         from initialize import initialize_agent
 
-        task.status = TaskStatus.RUNNING
-
         # Allocate tokens from pool
         budget = task.token_budget or self.token_pool.per_task_default
+        task.token_budget = budget
         allocated = await self.token_pool.allocate(task.id, budget)
         if not allocated:
             task.status = TaskStatus.FAILED
@@ -156,28 +180,36 @@ class SwarmOrchestrator:
             return "Error: Token budget exhausted for this task."
 
         # Acquire concurrency slot
-        await self.concurrency.acquire()
-
+        acquired = False
         try:
+            await self.concurrency.acquire()
+            acquired = True
+            task.status = TaskStatus.RUNNING
             # Initialize config with appropriate model for complexity
             config = initialize_agent()
-            task_config = model_router.select_model_config(task.complexity, config)
 
             # Set profile if provided
             if task.profile:
-                task_config.profile = task.profile
+                config.profile = task.profile
 
             # Create subordinate agent
             agent_number = self.parent_agent.number + 1 + len(self.agents)
             task.agent_number = agent_number
-            sub = Agent(agent_number, task_config, self.parent_agent.context)
+            sub = Agent(agent_number, config, self.parent_agent.context)
             sub.set_data(Agent.DATA_NAME_SUPERIOR, self.parent_agent)
             sub.set_data("_swarm_memory", self.memory)
             sub.set_data("_swarm_task_id", task.id)
             self.agents[task.id] = sub
+            cfg = self.parent_agent.config
+            def configured_model(tier):
+                return getattr(cfg, f"swarm_model_{tier}", "") or ""
+
+            bind_budget(sub, task, self.request_budget, {
+                tier: configured_model(tier) for tier in ("free", "simple", "moderate", "complex")
+            })
 
             # Call task start extensions
-            await self.parent_agent.call_extensions(
+            await self._call_extensions(
                 "swarm_task_start",
                 task=task,
                 swarm_agent=sub,
@@ -200,16 +232,11 @@ class SwarmOrchestrator:
             task.result = result
             task.completed_at = datetime.now()
 
-            # Reconcile token usage
-            ctx_data = sub.get_data(Agent.DATA_NAME_CTX_WINDOW) or {}
-            task.tokens_used = ctx_data.get("tokens", 0)
-            await self.token_pool.consume(task.id, task.tokens_used)
-
             # Reset throttle on success
             self.concurrency.reset_throttle()
 
             # Call task complete extensions
-            await self.parent_agent.call_extensions(
+            await self._call_extensions(
                 "swarm_task_complete",
                 task=task,
                 result=result,
@@ -217,10 +244,19 @@ class SwarmOrchestrator:
 
             PrintStyle(font_color="#4CAF50", padding=True).print(
                 f"Swarm A{agent_number}: Completed '{task.description}' "
-                f"({task.tokens_used} tokens)"
+                f"({self.request_budget.task_tokens.get(task.id, 0)} tokens reserved)"
             )
 
             return result
+
+        except ModelBudgetStop as error:
+            task.status = TaskStatus.CANCELLED
+            task.error = str(error)
+            return f"Budget stop: {error}"
+
+        except asyncio.CancelledError:
+            task.status = TaskStatus.CANCELLED
+            raise
 
         except Exception as e:
             task.status = TaskStatus.FAILED
@@ -231,8 +267,10 @@ class SwarmOrchestrator:
 
         finally:
             # Release resources
+            task.tokens_used = self.request_budget.task_tokens.get(task.id, 0)
             await self.token_pool.release(task.id)
-            await self.concurrency.release()
+            if acquired:
+                await self.concurrency.release()
 
     async def cancel_all(self):
         """Cancel all pending/running tasks."""
@@ -240,6 +278,11 @@ class SwarmOrchestrator:
         for task in self.tasks.values():
             if task.status in (TaskStatus.PENDING, TaskStatus.RUNNING):
                 task.status = TaskStatus.CANCELLED
+        current = asyncio.current_task()
+        jobs = [job for job in self._async_tasks.values() if job is not current and not job.done()]
+        for job in jobs:
+            job.cancel()
+        await asyncio.gather(*jobs, return_exceptions=True)
 
     def get_status(self) -> dict[str, Any]:
         """Return status of all tasks for orchestrator visibility."""
@@ -268,7 +311,7 @@ class SwarmOrchestrator:
             task.complexity = await model_router.classify_complexity(
                 task.description,
                 self.parent_agent,
-                use_llm=self.auto_classify,
+                use_llm=False,  # Routing must not make an unbudgeted parent model call.
             )
 
     def _build_execution_levels(self) -> list[list[SwarmTask]]:

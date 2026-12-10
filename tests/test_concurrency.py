@@ -2,7 +2,7 @@
 
 import asyncio
 import pytest
-from plugins.parallel_swarm.python.helpers.concurrency import ConcurrencyManager
+from usr.plugins.parallel_swarm.python.helpers.concurrency import ConcurrencyManager
 
 
 class TestConcurrencyAcquireRelease:

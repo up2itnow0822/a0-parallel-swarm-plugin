@@ -1,7 +1,7 @@
 """Tests for TokenPool — budget allocation, exhaustion, per-task limits."""
 
 import pytest
-from plugins.parallel_swarm.python.helpers.token_pool import TokenPool
+from usr.plugins.parallel_swarm.python.helpers.token_pool import TokenPool
 
 
 class TestTokenPoolAllocation:

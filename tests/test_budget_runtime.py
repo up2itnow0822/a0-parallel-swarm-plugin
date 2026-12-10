@@ -1,0 +1,113 @@
+import asyncio
+import io
+import sys
+from types import ModuleType, SimpleNamespace
+
+import pytest
+from agent import Agent
+from usr.plugins.parallel_swarm.python.helpers.finops import BudgetedModel, ModelBudgetStop, bind_budget
+from usr.plugins.parallel_swarm.python.helpers.swarm import SwarmOrchestrator, SwarmTask, TaskStatus
+from usr.plugins.parallel_swarm.swarmbudget import BudgetExceededError, ModelRate, RequestBudget
+from swarmbudget.cli import main
+
+
+class FixtureModel:
+    kwargs = {"max_tokens": 25}
+
+    def __init__(self, name):
+        self.model_name = name
+        self.calls = []
+
+    async def unified_turn(self, **kwargs):
+        self.calls.append(kwargs)
+        return "ok"
+
+    unified_call = unified_turn
+
+
+async def test_mid_run_token_stop_blocks_provider_call():
+    model = FixtureModel("fixture/text")
+    budget = RequestBudget(124)
+    wrapped = BudgetedModel(model, budget, "job", 124)
+    await wrapped.unified_turn()
+    with pytest.raises(ModelBudgetStop, match="Token budget"):
+        await wrapped.unified_turn(user_message="next turn exceeds the available tokens")
+    assert len(model.calls) == 1
+    assert model.calls[0]["max_tokens"] == 25
+    assert model.calls[0]["a0_retry_attempts"] == 0
+
+
+async def test_price_unknown_and_unsupported_transport_stop_before_provider():
+    model = FixtureModel("fixture/unpriced")
+    wrapped = BudgetedModel(model, RequestBudget(1000, 1), "job", 1000)
+    with pytest.raises(ModelBudgetStop, match="No USD rate"):
+        await wrapped.unified_call()
+    with pytest.raises(ModelBudgetStop, match="chat-completions"):
+        await wrapped.unified_call(a0_api_mode="responses")
+    assert model.calls == []
+
+
+async def test_chat_downgrades_during_same_task(monkeypatch):
+    expensive = FixtureModel("fixture/premium")
+    cheap = FixtureModel("fixture/cheap")
+    models = ModuleType("models")
+    models.get_chat_model = lambda provider, name: {cheap.model_name: cheap}[f"{provider}/{name}"]
+    monkeypatch.setitem(sys.modules, "models", models)
+    agent = SimpleNamespace(get_chat_model=lambda: expensive, get_utility_model=lambda: cheap)
+    rates = {
+        expensive.model_name: ModelRate(10, 10, "moderate"),
+        cheap.model_name: ModelRate(1, 1, "simple"),
+    }
+    budget = RequestBudget(1000, 0.00075, rates=rates)
+    task = SwarmTask(id="job", description="test", message="", token_budget=1000)
+    bind_budget(agent, task, budget, {"simple": cheap.model_name})
+    await agent.get_chat_model().unified_turn()
+    await agent.get_chat_model().unified_turn()
+    assert len(expensive.calls) == len(cheap.calls) == 1
+
+
+async def test_cancel_stops_active_monologue_and_releases_resources(mock_agent, monkeypatch):
+    started = asyncio.Event()
+    stopped = asyncio.Event()
+
+    async def monologue(self):
+        started.set()
+        try:
+            await asyncio.Future()
+        finally:
+            stopped.set()
+
+    monkeypatch.setattr(Agent, "monologue", monologue)
+    orchestrator = SwarmOrchestrator(mock_agent, auto_classify=False, max_concurrency=1)
+    task = SwarmTask(id="job", description="test", message="")
+    pending = asyncio.create_task(orchestrator.dispatch([task]))
+    await asyncio.wait_for(started.wait(), timeout=1)
+    await orchestrator.cancel_all()
+    assert await asyncio.wait_for(pending, timeout=1) == {"job": "Cancelled"}
+    assert stopped.is_set()
+    assert task.status is TaskStatus.CANCELLED
+    assert not orchestrator.token_pool.allocations
+
+
+def test_rejected_usd_reservation_cannot_debit_tokens():
+    budget = RequestBudget(10, 0, rates={"fixture/text": ModelRate(0.001, 0.001)})
+    with pytest.raises(BudgetExceededError, match="USD|cap"):
+        budget.reserve("job", 10, "fixture/text", 0, 1)
+    assert budget.total_tokens == 0
+    assert budget.usd.total_spend_usd == 0
+
+
+def test_run_budget_is_shared_across_tasks():
+    budget = RequestBudget(10)
+    budget.reserve("a", 10, "fixture/text", 2, 4)
+    with pytest.raises(BudgetExceededError, match="Token budget"):
+        budget.reserve("b", 10, "fixture/text", 2, 4)
+    assert budget.total_tokens == 6
+
+
+def test_cli_exits_on_rejected_request(monkeypatch, capsys):
+    monkeypatch.setattr(sys, "stdin", io.StringIO(
+        '{"task_id":"a","model":"openai/gpt-4o-mini","input_tokens":100,"output_tokens":20}\n'
+    ))
+    assert main(["--max-cost-usd", "0", "--max-tokens", "1000"]) == 1
+    assert '"status": "budget_exceeded"' in capsys.readouterr().out
