@@ -13,8 +13,14 @@ per_task_budget: 20000
 auto_classify: true
 
 # Model overrides by complexity tier (leave empty to use agent's default model)
-# simple_model: ""
-# complex_model: ""
+simple_model: ""
+moderate_model: ""
+complex_model: ""
+free_model: ""
+
+# Optional estimated USD ceiling and per-model rate overrides.
+max_cost_usd: ""
+model_rates: {}
 
 # Backpressure threshold (0.0-1.0) — throttle when this % of slots are active
 backpressure_threshold: 0.8

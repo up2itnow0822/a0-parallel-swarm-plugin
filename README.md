@@ -256,12 +256,12 @@ before dispatch. Subordinate cancellation stops the local coroutine. These
 reservations cover supported text requests made through Agent Zero's configured
 model interface and exclude calls made directly by tools or plugins.
 
-Configure lower-rate chat models as provider/model identifiers on the swarm
-agent config (`swarm_model_simple`, `swarm_model_moderate`, `swarm_model_free`).
+Configure the default USD ceiling and lower-rate chat models in the plugin
+settings. Enter model overrides as provider/model identifiers.
 At 80% of the estimated cap the next chat turn requests a lower tier. At 95%
 it requests the configured free tier. A missing lower-rate model stops the task.
 Review bundled rate assumptions before using a USD limit. Operator-provided
-`swarm_model_rates` entries override them per provider/model using
+`model_rates` entries in the plugin config override them per provider/model using
 `input_per_1m`, `output_per_1m`, and `tier`. Use provider invoices for measured spend.
 
 The standalone Python package has no runtime dependencies. Build and install

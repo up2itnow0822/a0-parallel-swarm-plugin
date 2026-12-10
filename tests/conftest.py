@@ -87,6 +87,10 @@ def _install_a0_stubs():
     helpers_pkg.dirty_json = dirty_json_mod
     helpers_pkg.print_style = print_style_mod
     helpers_pkg.tool = tool_mod
+    plugins_mod = types.ModuleType("helpers.plugins")
+    plugins_mod.get_plugin_config = lambda name, agent=None: {}
+    helpers_pkg.plugins = plugins_mod
+    sys.modules["helpers.plugins"] = plugins_mod
 
     # --- helpers.extension ---
     ext_mod = types.ModuleType("helpers.extension")

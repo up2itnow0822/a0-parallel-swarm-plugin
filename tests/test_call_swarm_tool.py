@@ -146,3 +146,20 @@ class TestSwarmDelegationTool:
             resp = await tool.execute(tasks=tasks_json)
             # Should skip the string and only process the dict
             assert resp.break_loop is False
+
+
+async def test_plugin_settings_supply_budget_and_rates(mock_agent, monkeypatch):
+    from helpers import plugins
+    from tools.call_swarm import SwarmDelegation
+
+    monkeypatch.setattr(plugins, "get_plugin_config", lambda name, agent: {
+        "max_cost_usd": "0.02",
+        "free_model": "fixture/free",
+        "model_rates": {"fixture/free": {"input_per_1m": 0, "output_per_1m": 0, "tier": "free"}},
+    })
+    tool = SwarmDelegation(agent=mock_agent)
+    await tool.execute(tasks='[{"id":"a","description":"task","message":"test"}]')
+    swarm = mock_agent.get_data("_swarm_orchestrator")
+    assert swarm.request_budget.usd.total_usd_cap == 0.02
+    assert swarm.request_budget.usd.rates["fixture/free"].tier == "free"
+    assert swarm.tier_models["free"] == "fixture/free"

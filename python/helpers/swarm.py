@@ -67,6 +67,7 @@ class SwarmOrchestrator:
         auto_classify: bool = True,
         max_cost_usd: float | None = None,
         model_rates: dict[str, ModelRate] | None = None,
+        tier_models: dict[str, str] | None = None,
     ):
         self.parent_agent = parent_agent
         self.max_concurrency = max_concurrency
@@ -81,6 +82,7 @@ class SwarmOrchestrator:
         self.agents: dict[str, "Agent"] = {}
         self._cancelled = False
         self._async_tasks: dict[str, asyncio.Task] = {}
+        self.tier_models = tier_models or {}
         self.request_budget = RequestBudget(token_budget, max_cost_usd, rates=model_rates)
 
     async def _call_extensions(self, name: str, **kwargs):
@@ -200,13 +202,7 @@ class SwarmOrchestrator:
             sub.set_data("_swarm_memory", self.memory)
             sub.set_data("_swarm_task_id", task.id)
             self.agents[task.id] = sub
-            cfg = self.parent_agent.config
-            def configured_model(tier):
-                return getattr(cfg, f"swarm_model_{tier}", "") or ""
-
-            bind_budget(sub, task, self.request_budget, {
-                tier: configured_model(tier) for tier in ("free", "simple", "moderate", "complex")
-            })
+            bind_budget(sub, task, self.request_budget, self.tier_models)
 
             # Call task start extensions
             await self._call_extensions(

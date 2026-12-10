@@ -4,7 +4,7 @@ from helpers.tool import Tool, Response
 from usr.plugins.parallel_swarm.python.helpers.swarm import SwarmOrchestrator, SwarmTask, TaskStatus
 from usr.plugins.parallel_swarm.python.helpers.model_router import TaskComplexity
 from usr.plugins.parallel_swarm.swarmbudget import ModelRate
-from helpers import dirty_json
+from helpers import dirty_json, plugins
 
 
 class SwarmDelegation(Tool):
@@ -68,28 +68,34 @@ class SwarmDelegation(Tool):
                 break_loop=False,
             )
 
+        settings = plugins.get_plugin_config("parallel_swarm", agent=self.agent) or {}
         try:
-            usd_limit = float(max_cost_usd) if max_cost_usd is not None else None
+            cap = max_cost_usd if max_cost_usd is not None else settings.get("max_cost_usd")
+            usd_limit = float(cap) if cap is not None and cap != "" else None
             if usd_limit is not None and (not math.isfinite(usd_limit) or usd_limit < 0):
                 raise ValueError("max_cost_usd must be finite and nonnegative")
             rates = {
                 key: ModelRate(**rate)
-                for key, rate in (getattr(config, "swarm_model_rates", None) or {}).items()
+                for key, rate in (settings.get("model_rates") or getattr(config, "swarm_model_rates", None) or {}).items()
             }
         except (AttributeError, TypeError, ValueError) as error:
             return Response(message=f"Invalid swarm budget configuration: {error}", break_loop=False)
 
         # Create orchestrator
-        concurrency = int(max_concurrency) if max_concurrency else getattr(config, "swarm_max_concurrency", 5)
-        budget = int(token_budget) if token_budget else getattr(config, "swarm_token_budget", 100000)
+        concurrency = int(max_concurrency or settings.get("max_concurrency", getattr(config, "swarm_max_concurrency", 5)))
+        budget = int(token_budget or settings.get("token_budget", getattr(config, "swarm_token_budget", 100000)))
         orchestrator = SwarmOrchestrator(
             parent_agent=self.agent,
             max_concurrency=concurrency,
             token_budget=budget,
-            per_task_budget=getattr(config, "swarm_per_task_budget", 20000),
-            auto_classify=getattr(config, "swarm_auto_classify", True),
+            per_task_budget=settings.get("per_task_budget", getattr(config, "swarm_per_task_budget", 20000)),
+            auto_classify=settings.get("auto_classify", getattr(config, "swarm_auto_classify", True)),
             max_cost_usd=usd_limit,
             model_rates=rates,
+            tier_models={
+                tier: settings.get(f"{tier}_model") or getattr(config, f"swarm_model_{tier}", "")
+                for tier in ("free", "simple", "moderate", "complex")
+            },
         )
 
         # Store reference on agent

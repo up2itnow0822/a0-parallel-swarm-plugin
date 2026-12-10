@@ -86,6 +86,12 @@
           <span class="ps-hint">Max tokens per individual task.</span>
         </div>
 
+        <div class="ps-field">
+          <label for="swarm-usd-limit" class="ps-label">Estimated USD Limit</label>
+          <input id="swarm-usd-limit" type="number" x-model="config.max_cost_usd"
+                 min="0" step="any" placeholder="No USD cap" class="ps-input" />
+        </div>
+
         <!-- Auto-Classify -->
         <div class="ps-field">
           <label class="ps-checkbox-label">
@@ -117,7 +123,19 @@
                  x-model="config.simple_model"
                  placeholder="(use agent default)"
                  class="ps-input" />
-          <span class="ps-hint">Use a cheaper/faster model for simple tasks (e.g., gpt-4o-mini).</span>
+          <span class="ps-hint">Use a cheaper/faster model for simple tasks (e.g., openai/gpt-4o-mini).</span>
+        </div>
+
+        <div class="ps-field">
+          <label for="swarm-moderate-model" class="ps-label">Moderate Tasks Model</label>
+          <input id="swarm-moderate-model" type="text" x-model="config.moderate_model"
+                 placeholder="provider/model" class="ps-input" />
+        </div>
+
+        <div class="ps-field">
+          <label for="swarm-free-model" class="ps-label">Free Tier Model</label>
+          <input id="swarm-free-model" type="text" x-model="config.free_model"
+                 placeholder="provider/model" class="ps-input" />
         </div>
 
         <!-- Complex Model Override -->
@@ -127,7 +145,7 @@
                  x-model="config.complex_model"
                  placeholder="(use agent default)"
                  class="ps-input" />
-          <span class="ps-hint">Use a more capable model for complex tasks (e.g., claude-opus).</span>
+          <span class="ps-hint">Use a more capable model for complex tasks (e.g., anthropic/claude-opus-4-1).</span>
         </div>
 
       </div>
