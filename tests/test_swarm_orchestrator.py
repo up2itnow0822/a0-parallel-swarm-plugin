@@ -3,12 +3,12 @@
 import asyncio
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
-from plugins.parallel_swarm.python.helpers.swarm import (
+from usr.plugins.parallel_swarm.python.helpers.swarm import (
     SwarmOrchestrator,
     SwarmTask,
     TaskStatus,
 )
-from plugins.parallel_swarm.python.helpers.model_router import TaskComplexity
+from usr.plugins.parallel_swarm.python.helpers.model_router import TaskComplexity
 
 
 class TestDependencyResolution:

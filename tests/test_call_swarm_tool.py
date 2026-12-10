@@ -61,7 +61,7 @@ class TestSwarmDelegationTool:
 
         # Patch the orchestrator's dispatch to avoid real agent creation
         with patch(
-            "plugins.parallel_swarm.python.helpers.swarm.SwarmOrchestrator.dispatch",
+            "usr.plugins.parallel_swarm.python.helpers.swarm.SwarmOrchestrator.dispatch",
             new_callable=AsyncMock,
             return_value={"t1": "BTC analysis done", "t2": "ETH analysis done"},
         ) as mock_dispatch:
@@ -77,7 +77,7 @@ class TestSwarmDelegationTool:
         ])
 
         with patch(
-            "plugins.parallel_swarm.python.helpers.swarm.SwarmOrchestrator.dispatch",
+            "usr.plugins.parallel_swarm.python.helpers.swarm.SwarmOrchestrator.dispatch",
             new_callable=AsyncMock,
             return_value={"t1": "done", "t2": "done"},
         ):
@@ -98,7 +98,7 @@ class TestSwarmDelegationTool:
             return {t.id: "done" for t in tasks}
 
         with patch(
-            "plugins.parallel_swarm.python.helpers.swarm.SwarmOrchestrator.dispatch",
+            "usr.plugins.parallel_swarm.python.helpers.swarm.SwarmOrchestrator.dispatch",
             capture_dispatch,
         ):
             await tool.execute(tasks=tasks_json)
@@ -112,17 +112,17 @@ class TestSwarmDelegationTool:
         ])
 
         with patch(
-            "plugins.parallel_swarm.python.helpers.swarm.SwarmOrchestrator.__init__",
+            "usr.plugins.parallel_swarm.python.helpers.swarm.SwarmOrchestrator.__init__",
             return_value=None,
         ) as mock_init, patch(
-            "plugins.parallel_swarm.python.helpers.swarm.SwarmOrchestrator.dispatch",
+            "usr.plugins.parallel_swarm.python.helpers.swarm.SwarmOrchestrator.dispatch",
             new_callable=AsyncMock,
             return_value={"t1": "done"},
         ), patch(
-            "plugins.parallel_swarm.python.helpers.swarm.SwarmOrchestrator.format_results",
+            "usr.plugins.parallel_swarm.python.helpers.swarm.SwarmOrchestrator.format_results",
             return_value="formatted",
         ), patch(
-            "plugins.parallel_swarm.python.helpers.swarm.SwarmOrchestrator.tasks",
+            "usr.plugins.parallel_swarm.python.helpers.swarm.SwarmOrchestrator.tasks",
             new_callable=lambda: MagicMock(return_value={}),
             create=True,
         ):
@@ -139,10 +139,40 @@ class TestSwarmDelegationTool:
         ])
 
         with patch(
-            "plugins.parallel_swarm.python.helpers.swarm.SwarmOrchestrator.dispatch",
+            "usr.plugins.parallel_swarm.python.helpers.swarm.SwarmOrchestrator.dispatch",
             new_callable=AsyncMock,
             return_value={"t1": "done"},
         ):
             resp = await tool.execute(tasks=tasks_json)
             # Should skip the string and only process the dict
             assert resp.break_loop is False
+
+
+async def test_plugin_settings_supply_budget_and_rates(mock_agent, monkeypatch):
+    from helpers import plugins
+    from tools.call_swarm import SwarmDelegation
+
+    monkeypatch.setattr(plugins, "get_plugin_config", lambda name, agent: {
+        "max_cost_usd": "0.02",
+        "free_model": "fixture/free",
+        "model_rates": {"fixture/free": {"input_per_1m": 0, "output_per_1m": 0, "tier": "free"}},
+    })
+    tool = SwarmDelegation(agent=mock_agent)
+    await tool.execute(tasks='[{"id":"a","description":"task","message":"test"}]')
+    swarm = mock_agent.get_data("_swarm_orchestrator")
+    assert swarm.request_budget.usd.total_usd_cap == 0.02
+    assert swarm.request_budget.usd.rates["fixture/free"].tier == "free"
+    assert swarm.tier_models["free"] == "fixture/free"
+
+
+async def test_request_cannot_raise_owner_cap_or_choose_another_profile(mock_agent, monkeypatch):
+    from helpers import plugins
+    from tools.call_swarm import SwarmDelegation
+
+    mock_agent.config.profile = "owner-profile"
+    monkeypatch.setattr(plugins, "get_plugin_config", lambda name, agent: {"max_cost_usd": "0.02"})
+    tool = SwarmDelegation(agent=mock_agent)
+    await tool.execute(tasks='[{"id":"a","profile":"foreign-profile"}]', max_cost_usd="10")
+    swarm = mock_agent.get_data("_swarm_orchestrator")
+    assert swarm.request_budget.usd.total_usd_cap == 0.02
+    assert swarm.tasks["a"].profile == "owner-profile"

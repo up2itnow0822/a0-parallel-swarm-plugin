@@ -99,11 +99,11 @@ def select_model_config(
     """
     import copy
 
-    if complexity == TaskComplexity.SIMPLE and config.swarm_model_simple:
+    if complexity == TaskComplexity.SIMPLE and getattr(config, "swarm_model_simple", None):
         new_config = copy.copy(config)
         new_config.chat_model = config.swarm_model_simple
         return new_config
-    elif complexity == TaskComplexity.COMPLEX and config.swarm_model_complex:
+    elif complexity == TaskComplexity.COMPLEX and getattr(config, "swarm_model_complex", None):
         new_config = copy.copy(config)
         new_config.chat_model = config.swarm_model_complex
         return new_config

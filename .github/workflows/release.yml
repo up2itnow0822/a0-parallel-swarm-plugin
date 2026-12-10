@@ -23,6 +23,9 @@ jobs:
             plugin.yaml \
             default_config.yaml \
             python \
+            swarmbudget \
+            benchmarks \
+            pyproject.toml \
             tools \
             webui \
             tests \

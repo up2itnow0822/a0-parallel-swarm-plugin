@@ -1,5 +1,5 @@
-from python.helpers.tool import Tool, Response
-from plugins.parallel_swarm.python.helpers.swarm_memory import SwarmMemory
+from helpers.tool import Tool, Response
+from usr.plugins.parallel_swarm.python.helpers.swarm_memory import SwarmMemory
 
 
 class SwarmShare(Tool):

@@ -1,7 +1,7 @@
 """Tests for SwarmMemory — store/retrieve, federation, querying."""
 
 import pytest
-from plugins.parallel_swarm.python.helpers.swarm_memory import SwarmMemory
+from usr.plugins.parallel_swarm.python.helpers.swarm_memory import SwarmMemory
 
 
 class TestSwarmMemoryBasic:

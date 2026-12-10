@@ -9,13 +9,13 @@ We built this because we needed our A0 agents to research 5 markets simultaneous
 
 ## What it does
 
-You give your agent a list of tasks. The plugin spins up parallel subordinate agents, runs them concurrently with bounded concurrency, manages token budgets so you don't blow your API bill, and collects all results back into one response.
+You give your agent a list of tasks. The plugin spins up parallel subordinate agents, runs them concurrently with bounded concurrency, applies token budgets to supported model requests, and collects all results back into one response.
 
 **Key features:**
 
 - **Parallel execution** — Up to 20 concurrent agents (default 5)
 - **Task dependencies** — Build DAGs: "do A and B first, then C needs both results"
-- **Token budgets** — Set total + per-task caps. No more surprise API bills.
+- **Token budgets** — Reserve tokens per task and across the swarm before each supported model request.
 - **Smart model routing** — Simple tasks get a cheap model, complex ones get the big guns
 - **Shared memory** — Agents can pass findings to each other mid-execution via `swarm_share`
 - **Adaptive throttling** — Backs off automatically when hitting rate limits
@@ -94,7 +94,7 @@ Level 1: `analysis` runs after both complete, with their results available
 
 ### Model Routing
 
-When auto-classify is on, the plugin sorts tasks by complexity:
+When auto-classify is on, the plugin uses a local heuristic to sort tasks by complexity:
 
 | Complexity | Routed to | Example |
 |-----------|-----------|---------|
@@ -245,3 +245,47 @@ We've been running parallel swarm execution in production for our trading resear
 ## License
 
 MIT
+
+## SwarmBudget
+
+Set `max_cost_usd` on `call_swarm` to apply the estimated USD ceiling alongside
+the token ceiling. The guard debits an input estimate and the full output limit
+before each subordinate chat or utility request. The configured provider must
+honor the output limit. Unsupported request shapes and unpriced models stop
+before dispatch. Subordinate cancellation stops the local coroutine. These
+reservations cover supported text requests made through Agent Zero's configured
+model interface and exclude calls made directly by tools or plugins.
+
+Configure the default USD ceiling and lower-rate chat models in the plugin
+settings. Enter model overrides as provider/model identifiers.
+At 80% of the estimated cap the next chat turn requests a lower tier. At 95%
+it requests the configured free tier. A missing lower-rate model stops the task.
+Review bundled rate assumptions before using a USD limit. Operator-provided
+`model_rates` entries in the plugin config override them per provider/model using
+`input_per_1m`, `output_per_1m`, and `tier`. Use provider invoices for measured spend.
+
+The standalone Python package has no runtime dependencies. Build and install
+its wheel locally:
+
+```sh
+python -m build --wheel
+python -m pip install dist/swarmbudget-1.1.0-py3-none-any.whl
+printf '%s\n' '{"task_id":"a","model":"openai/gpt-4o-mini","input_tokens":100,"output_tokens":20}' |
+  swarmbudget --max-tokens 1000 --max-cost-usd 0.01
+python benchmarks/runaway_loop.py
+```
+
+The CLI reads candidate requests from standard input and exits 1 on the first
+budget rejection (2 for invalid input). The benchmark simulates request
+admission for 60 seconds with a synthetic price and makes zero provider calls.
+
+The plugin takes the lowest of the request cap, owner profile cap and
+installation cap. Set `SWARMBUDGET_OWNER_MAX_USD` identically in every worker
+to enforce an installation-wide, cumulative reservation limit. Every worker
+must use the same local SQLite file via `SWARMBUDGET_LEDGER_PATH` (absolute
+path), or share the same default under the service account's home directory.
+Restarting a worker preserves reservations. Separate hosts or independent
+state files do not share this limit. The ledger stores the cumulative USD
+reservation only. Requests inherit the invoking agent's profile.
+
+Tier routing preserves the invoking profile credentials and requires the same provider.
