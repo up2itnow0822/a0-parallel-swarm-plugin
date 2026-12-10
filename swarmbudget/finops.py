@@ -96,12 +96,18 @@ class SwarmBudgetTracker:
         if input_tokens < 0 or output_tokens < 0:
             raise ValueError("Token counts must be nonnegative")
         if model not in self.rates:
-            raise BudgetExceededError(f"No USD rate configured for {model}")
+            raise BudgetExceededError("No USD rate configured for the selected model")
         rate = self.rates[model]
         return (
             input_tokens * Decimal(str(rate.input_per_1m))
             + output_tokens * Decimal(str(rate.output_per_1m))
         ) / 1_000_000
+
+    def check_reservation(self, task_id: str, cost: Decimal) -> None:
+        if self._task_spend.get(task_id, Decimal(0)) + cost > Decimal(str(self.per_task_usd_cap)):
+            raise BudgetExceededError("per-task cap exceeded")
+        if self._total_spend + cost > Decimal(str(self.total_usd_cap)):
+            raise BudgetExceededError("total cap exceeded")
 
     def record_usage(
         self,
@@ -118,14 +124,7 @@ class SwarmBudgetTracker:
         next_total = self._total_spend + cost
 
         if enforce:
-            if next_task > Decimal(str(self.per_task_usd_cap)):
-                raise BudgetExceededError(
-                    f"Task '{task_id}' spend ${next_task:f} exceeds per-task cap ${self.per_task_usd_cap:g}"
-                )
-            if next_total > Decimal(str(self.total_usd_cap)):
-                raise BudgetExceededError(
-                    f"Swarm total spend ${next_total:f} exceeds total cap ${self.total_usd_cap:g}"
-                )
+            self.check_reservation(task_id, cost)
 
         event = SpendEvent(
             task_id=task_id,

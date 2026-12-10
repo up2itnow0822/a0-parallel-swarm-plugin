@@ -13,6 +13,7 @@ from usr.plugins.parallel_swarm.python.helpers import model_router
 from usr.plugins.parallel_swarm.python.helpers.model_router import TaskComplexity
 
 from ...swarmbudget import ModelRate, RequestBudget
+from ...swarmbudget.ledger import SpendLedger
 from .finops import ModelBudgetStop, bind_budget
 
 if TYPE_CHECKING:
@@ -68,6 +69,7 @@ class SwarmOrchestrator:
         max_cost_usd: float | None = None,
         model_rates: dict[str, ModelRate] | None = None,
         tier_models: dict[str, str] | None = None,
+        shared_ledger: SpendLedger | None = None,
     ):
         self.parent_agent = parent_agent
         self.max_concurrency = max_concurrency
@@ -83,7 +85,7 @@ class SwarmOrchestrator:
         self._cancelled = False
         self._async_tasks: dict[str, asyncio.Task] = {}
         self.tier_models = tier_models or {}
-        self.request_budget = RequestBudget(token_budget, max_cost_usd, rates=model_rates)
+        self.request_budget = RequestBudget(token_budget, max_cost_usd, rates=model_rates, shared_ledger=shared_ledger)
 
     async def _call_extensions(self, name: str, **kwargs):
         hook = getattr(self.parent_agent, "call_extensions", None)

@@ -111,3 +111,51 @@ def test_cli_exits_on_rejected_request(monkeypatch, capsys):
     ))
     assert main(["--max-cost-usd", "0", "--max-tokens", "1000"]) == 1
     assert '"status": "budget_exceeded"' in capsys.readouterr().out
+
+
+def test_shared_ceiling_is_atomic_across_workers_and_survives_restart(tmp_path):
+    import multiprocessing
+    from decimal import Decimal
+    from usr.plugins.parallel_swarm.swarmbudget.ledger import SpendLedger
+
+    path = tmp_path / "spend.sqlite"
+    context = multiprocessing.get_context("fork")
+    workers = [context.Process(target=_reserve_in_worker, args=(path,)) for _ in range(4)]
+    for worker in workers:
+        worker.start()
+    for worker in workers:
+        worker.join(timeout=10)
+        assert worker.exitcode in (0, 1)
+    assert sum(worker.exitcode == 0 for worker in workers) == 2
+    with pytest.raises(BudgetExceededError, match="Installation USD"):
+        SpendLedger(path, Decimal("0.04")).reserve(Decimal("0.001"))
+
+
+def _reserve_in_worker(path):
+    from decimal import Decimal
+    from usr.plugins.parallel_swarm.swarmbudget.ledger import SpendLedger
+    try:
+        SpendLedger(path, Decimal("0.04")).reserve(Decimal("0.02"))
+    except BudgetExceededError:
+        raise SystemExit(1) from None
+
+
+async def test_provider_errors_do_not_disclose_credentials():
+    class FailingModel(FixtureModel):
+        def __init__(self, key):
+            super().__init__("fixture/text")
+            self.kwargs = {"max_tokens": 25, "api_key": key}
+            self.seen = []
+
+        async def unified_turn(self, **kwargs):
+            self.seen.append(self.kwargs["api_key"])
+            raise RuntimeError(self.kwargs["api_key"])
+
+    first, second = (FailingModel(value) for value in ("fake-tenant-one", "fake-tenant-two"))
+    for model in (first, second):
+        budget = RequestBudget(1000)
+        with pytest.raises(ModelBudgetStop, match="^Model call failed after budget reservation$"):
+            await BudgetedModel(model, budget, "job", 1000).unified_turn()
+        assert budget.total_tokens > 0
+    assert first.seen == ["fake-tenant-one"]
+    assert second.seen == ["fake-tenant-two"]

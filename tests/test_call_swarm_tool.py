@@ -163,3 +163,16 @@ async def test_plugin_settings_supply_budget_and_rates(mock_agent, monkeypatch):
     assert swarm.request_budget.usd.total_usd_cap == 0.02
     assert swarm.request_budget.usd.rates["fixture/free"].tier == "free"
     assert swarm.tier_models["free"] == "fixture/free"
+
+
+async def test_request_cannot_raise_owner_cap_or_choose_another_profile(mock_agent, monkeypatch):
+    from helpers import plugins
+    from tools.call_swarm import SwarmDelegation
+
+    mock_agent.config.profile = "owner-profile"
+    monkeypatch.setattr(plugins, "get_plugin_config", lambda name, agent: {"max_cost_usd": "0.02"})
+    tool = SwarmDelegation(agent=mock_agent)
+    await tool.execute(tasks='[{"id":"a","profile":"foreign-profile"}]', max_cost_usd="10")
+    swarm = mock_agent.get_data("_swarm_orchestrator")
+    assert swarm.request_budget.usd.total_usd_cap == 0.02
+    assert swarm.tasks["a"].profile == "owner-profile"

@@ -60,7 +60,11 @@ class BudgetedModel:
         args.update(max_tokens=output, a0_retry_attempts=0, num_retries=0, n=1, explicit_caching=False)
         if settings.get("max_completion_tokens") is not None:
             args["max_completion_tokens"] = output
-        return await invoke(**args)
+        try:
+            return await invoke(**args)
+        except Exception:
+            # Provider exceptions may contain request headers or API credentials.
+            raise ModelBudgetStop("Model call failed after budget reservation") from None
 
 
 def bind_budget(agent, task, budget: RequestBudget, tier_models: dict[str, str]):

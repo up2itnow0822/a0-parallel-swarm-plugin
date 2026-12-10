@@ -1,10 +1,14 @@
+from decimal import Decimal, InvalidOperation
 import math
+import os
+from pathlib import Path
 
 from helpers.tool import Tool, Response
 from usr.plugins.parallel_swarm.python.helpers.swarm import SwarmOrchestrator, SwarmTask, TaskStatus
 from usr.plugins.parallel_swarm.python.helpers.model_router import TaskComplexity
 from usr.plugins.parallel_swarm.swarmbudget import ModelRate
 from helpers import dirty_json, plugins
+from usr.plugins.parallel_swarm.swarmbudget.ledger import SpendLedger
 
 
 class SwarmDelegation(Tool):
@@ -54,7 +58,7 @@ class SwarmDelegation(Tool):
                 description=t.get("description", f"Task {i}"),
                 message=t.get("message", t.get("description", "")),
                 complexity=complexity,
-                profile=t.get("profile", ""),
+                profile=getattr(config, "profile", ""),
                 priority=int(t.get("priority", 0)),
                 dependencies=t.get("depends_on", []) or [],
                 token_budget=int(t.get("token_budget", 0)),
@@ -70,16 +74,32 @@ class SwarmDelegation(Tool):
 
         settings = plugins.get_plugin_config("parallel_swarm", agent=self.agent) or {}
         try:
-            cap = max_cost_usd if max_cost_usd is not None else settings.get("max_cost_usd")
-            usd_limit = float(cap) if cap is not None and cap != "" else None
-            if usd_limit is not None and (not math.isfinite(usd_limit) or usd_limit < 0):
-                raise ValueError("max_cost_usd must be finite and nonnegative")
+            def parse_cap(value):
+                if value is None or value == "":
+                    return None
+                cap = Decimal(str(value))
+                if not cap.is_finite() or cap < 0 or not math.isfinite(float(cap)):
+                    raise ValueError("invalid USD ceiling")
+                return cap
+
+            installation_cap = parse_cap(os.environ.get("SWARMBUDGET_OWNER_MAX_USD"))
+            profile_cap = parse_cap(settings.get("max_cost_usd"))
+            request_cap = parse_cap(max_cost_usd)
+            ceilings = [cap for cap in (installation_cap, profile_cap, request_cap) if cap is not None]
+            usd_limit = float(min(ceilings)) if ceilings else None
+            shared_ledger = None
+            if installation_cap is not None:
+                default_path = Path.home() / ".local" / "state" / "swarmbudget" / "spend.sqlite3"
+                path = Path(os.environ.get("SWARMBUDGET_LEDGER_PATH", str(default_path)))
+                if not path.is_absolute():
+                    raise ValueError("ledger path must be absolute")
+                shared_ledger = SpendLedger(path, installation_cap)
             rates = {
                 key: ModelRate(**rate)
                 for key, rate in (settings.get("model_rates") or getattr(config, "swarm_model_rates", None) or {}).items()
             }
-        except (AttributeError, TypeError, ValueError) as error:
-            return Response(message=f"Invalid swarm budget configuration: {error}", break_loop=False)
+        except (AttributeError, InvalidOperation, OverflowError, TypeError, ValueError):
+            return Response(message="Invalid swarm budget configuration", break_loop=False)
 
         # Create orchestrator
         concurrency = int(max_concurrency or settings.get("max_concurrency", getattr(config, "swarm_max_concurrency", 5)))
@@ -92,6 +112,7 @@ class SwarmDelegation(Tool):
             auto_classify=settings.get("auto_classify", getattr(config, "swarm_auto_classify", True)),
             max_cost_usd=usd_limit,
             model_rates=rates,
+            shared_ledger=shared_ledger,
             tier_models={
                 tier: settings.get(f"{tier}_model") or getattr(config, f"swarm_model_{tier}", "")
                 for tier in ("free", "simple", "moderate", "complex")
@@ -128,5 +149,5 @@ class SwarmDelegation(Tool):
             type="subagent",
             heading=f"icon://hub {self.agent.agent_name}: Dispatching Swarm Tasks",
             content="",
-            kvps=self.args,
+            kvps={},
         )

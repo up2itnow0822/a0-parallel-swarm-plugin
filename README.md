@@ -278,3 +278,12 @@ python benchmarks/runaway_loop.py
 The CLI reads candidate requests from standard input and exits 1 on the first
 budget rejection (2 for invalid input). The benchmark simulates request
 admission for 60 seconds with a synthetic price and makes zero provider calls.
+
+The plugin takes the lowest of the request cap, owner profile cap and
+installation cap. Set `SWARMBUDGET_OWNER_MAX_USD` identically in every worker
+to enforce an installation-wide, cumulative reservation limit. Every worker
+must use the same local SQLite file via `SWARMBUDGET_LEDGER_PATH` (absolute
+path), or share the same default under the service account's home directory.
+Restarting a worker preserves reservations. Separate hosts or independent
+state files do not share this limit. The ledger stores the cumulative USD
+reservation only. Requests inherit the invoking agent's profile.

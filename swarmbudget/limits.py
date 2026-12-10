@@ -2,6 +2,7 @@
 
 from threading import Lock
 
+from .ledger import SpendLedger
 from .finops import BudgetExceededError, ModelRate, SwarmBudgetTracker
 
 
@@ -11,6 +12,7 @@ class RequestBudget:
         max_tokens: int,
         max_cost_usd: float | None = None,
         rates: dict[str, ModelRate] | None = None,
+        shared_ledger: SpendLedger | None = None,
     ):
         if max_tokens <= 0:
             raise ValueError("max_tokens must be positive")
@@ -18,6 +20,7 @@ class RequestBudget:
         self.usd = None
         if max_cost_usd is not None:
             self.usd = SwarmBudgetTracker(max_cost_usd, max_cost_usd, rates=rates)
+        self.shared_ledger = shared_ledger
         self.total_tokens = 0
         self.task_tokens: dict[str, int] = {}
         self._lock = Lock()
@@ -42,7 +45,11 @@ class RequestBudget:
                 raise BudgetExceededError("Token budget exhausted")
             if self.usd is not None:
                 if model not in self.usd.rates:
-                    raise BudgetExceededError(f"No USD rate configured for {model}")
+                    raise BudgetExceededError("No USD rate configured for the selected model")
+                cost = self.usd._cost(model, input_tokens, output_tokens)
+                if self.shared_ledger is not None:
+                    self.usd.check_reservation(task_id, cost)
+                    self.shared_ledger.reserve(cost)
                 self.usd.record_usage(
                     task_id=task_id, agent_role="subordinate", model=model,
                     input_tokens=input_tokens, output_tokens=output_tokens,
