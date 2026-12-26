@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.1.1] - Unreleased
+
+### Added
+- Package SwarmBudget as a standalone Python library and JSONL CLI with decimal cost accounting, a SQLite spend ledger, and per-agent attribution.
+- Enforce the lowest applicable request, profile, and installation spend cap before Agent Zero swarm model calls.
+- Add a runaway-loop benchmark and regression tests for spend limits, accounting, and concurrent swarm execution.
+
+### Release alignment
+- This entry covers the SwarmBudget implementation merged in PR #9 at `5d1bea0`. The existing `v1.1.0` release points to `38381fb`, which precedes that implementation on a separate branch.
+- For the next release, set `plugin.yaml` and `pyproject.toml` to `1.1.1` and update the README wheel filename to match. Build and test the wheel and plugin bundle from that release commit on `main`, then create `v1.1.1` at the same commit. Keep the existing `v1.1.0` tag and release as historical records.
+
 ## [1.0.1] - 2026-04-03
 
 ### Added
