@@ -9,7 +9,7 @@
 
 ### Release alignment
 - This entry covers the SwarmBudget implementation merged in PR #9 at `5d1bea0`. The existing `v1.1.0` release points to `38381fb`, which precedes that implementation on a separate branch.
-- For the next release, set `plugin.yaml` and `pyproject.toml` to `1.1.1` and update the README wheel filename to match. Build and test the wheel and plugin bundle from that release commit on `main`, then create `v1.1.1` at the same commit. Keep the existing `v1.1.0` tag and release as historical records.
+- Aligned the Python package, plugin manifest, and README wheel example at `1.1.1`.
 
 ## [1.0.1] - 2026-04-03
 

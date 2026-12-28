@@ -269,7 +269,7 @@ its wheel locally:
 
 ```sh
 python -m build --wheel
-python -m pip install dist/swarmbudget-1.1.0-py3-none-any.whl
+python -m pip install dist/swarmbudget-1.1.1-py3-none-any.whl
 printf '%s\n' '{"task_id":"a","model":"openai/gpt-4o-mini","input_tokens":100,"output_tokens":20}' |
   swarmbudget --max-tokens 1000 --max-cost-usd 0.01
 python benchmarks/runaway_loop.py
