@@ -269,7 +269,7 @@ its wheel locally:
 
 ```sh
 python -m build --wheel
-python -m pip install dist/swarmbudget-1.1.1-py3-none-any.whl
+python -m pip install dist/swarmbudget-1.2.0-py3-none-any.whl
 printf '%s\n' '{"task_id":"a","model":"openai/gpt-4o-mini","input_tokens":100,"output_tokens":20}' |
   swarmbudget --max-tokens 1000 --max-cost-usd 0.01
 python -m benchmarks.runaway_loop
@@ -286,7 +286,71 @@ to enforce an installation-wide, cumulative reservation limit. Every worker
 must use the same local SQLite file via `SWARMBUDGET_LEDGER_PATH` (absolute
 path), or share the same default under the service account's home directory.
 Restarting a worker preserves reservations. Separate hosts or independent
-state files do not share this limit. The ledger stores the cumulative USD
-reservation only. Requests inherit the invoking agent's profile.
+state files do not share this limit. Existing ledgers retain their installation total. Reservations made before
+attribution was enabled remain unattributed. Requests inherit the invoking
+agent's profile.
+
+Set `agent_max_cost_usd` and `turn_max_cost_usd` in the plugin settings to
+apply independent ceilings. Both require the installation ledger. A subordinate
+gets one ID for its lifetime within a dispatch, shared by its chat and utility
+models. Each supported model invocation gets a fresh turn ID. A new dispatch
+creates new subordinates and IDs. For a harness that groups multiple calls or
+agents into one turn, use the same trusted turn ID for those calls.
+
+Place the SQLite file on a local filesystem in a service-account-owned directory
+with mode `0700` (the default directory is created on first use). Existing
+database files and SQLite sidecars must be owner-owned regular files with mode
+`0600` and one hard link. Use a trusted directory hierarchy whose write access
+is limited to the service account and system administrators. The account that
+owns the ledger must also own its parent. Workers share this trust boundary and
+must use the same ledger, IDs and cap configuration for any shared scopes.
+Use opaque IDs and keep prompts, credentials, and customer data out of
+identifiers. The ledger keeps estimated reservations indefinitely. The product
+does not reconcile them against invoices or refund them after provider failures.
+
+### External harness pre-dispatch hook
+
+A Python swarm runner outside Agent Zero can invoke the standalone command
+before each provider dispatch. Configure prices and limits in the runner and
+assign IDs in trusted runner code. Keep agent IDs stable across calls and
+restarts for that agent, and reuse the turn ID for all calls in that turn.
+The following function takes a path to a private ledger and an event whose
+`agent_id`, `turn_id`, `task_id`, `model`, `input_tokens` and `output_tokens`
+describe exactly one proposed request:
+
+```python
+import json
+import subprocess
+
+def dispatch_with_budget(ledger_path, event, dispatch):
+    result = subprocess.run(
+        ["swarmbudget", "--ledger", str(ledger_path), "--max-tokens", "8000",
+         "--max-cost-usd", "1.00", "--agent-max-cost-usd", "0.25",
+         "--turn-max-cost-usd", "0.10"],
+        input=json.dumps(event) + "\n",
+        text=True, capture_output=True, check=True, timeout=10,
+    )
+    response = json.loads(result.stdout)
+    if response.get("status") != "accepted" or response.get("requests") != 1:
+        raise RuntimeError("SwarmBudget did not admit this request")
+    return dispatch(event)
+```
+
+The runner must block on a nonzero exit, invalid response, or timeout and pass
+the reserved output limit to its provider. Use actual model pricing and an
+upper bound for the input tokens. Invoke the guard once per proposed request
+and use a new reservation for retries that may dispatch again. The CLI's token
+ceiling applies per invocation. Its installation, agent, and turn USD ceilings
+are enforced together in one SQLite transaction. Inspect committed attribution
+by adding `--attribution` to the same command with empty standard input after
+the first reservation. The report includes agent, turn, task, model, token
+counts and reserved USD for each committed row. This hook is for a runner
+that owns the dispatch boundary.
+
+From a checkout, run
+`python -m pytest -q -s tests/test_external_harness.py::test_external_pre_dispatch_and_persistence`
+to replay a scrubbed two-agent trace. Each admission and the final ledger read
+starts a separate Python process. Only the admitted requests reach the
+synthetic provider callback.
 
 Tier routing preserves the invoking profile credentials and requires the same provider.
