@@ -91,6 +91,16 @@
           <input id="swarm-usd-limit" type="number" x-model="config.max_cost_usd"
                  min="0" step="any" placeholder="No USD cap" class="ps-input" />
         </div>
+        <div class="ps-field">
+          <label for="swarm-agent-usd-limit" class="ps-label">USD Limit per Subordinate</label>
+          <input id="swarm-agent-usd-limit" type="number" x-model="config.agent_max_cost_usd"
+                 min="0" step="any" placeholder="No subordinate cap" class="ps-input" />
+        </div>
+        <div class="ps-field">
+          <label for="swarm-turn-usd-limit" class="ps-label">USD Limit per Model Turn</label>
+          <input id="swarm-turn-usd-limit" type="number" x-model="config.turn_max_cost_usd"
+                 min="0" step="any" placeholder="No turn cap" class="ps-input" />
+        </div>
 
         <!-- Auto-Classify -->
         <div class="ps-field">

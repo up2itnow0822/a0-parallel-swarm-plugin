@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 from agent import Agent
 from usr.plugins.parallel_swarm.python.helpers.finops import BudgetedModel, ModelBudgetStop, bind_budget
+from usr.plugins.parallel_swarm.python.helpers.model_router import TaskComplexity
 from usr.plugins.parallel_swarm.python.helpers.swarm import SwarmOrchestrator, SwarmTask, TaskStatus
 from usr.plugins.parallel_swarm.swarmbudget import BudgetExceededError, ModelRate, RequestBudget
 from swarmbudget.cli import main
@@ -171,3 +172,62 @@ def test_tier_cannot_switch_to_a_different_providers_credentials():
     with pytest.raises(ModelBudgetStop, match="configured provider"):
         agent.get_chat_model()
     assert model.calls == []
+
+
+async def test_agent_zero_records_agent_across_turns(tmp_path):
+    from decimal import Decimal
+
+    from usr.plugins.parallel_swarm.swarmbudget.ledger import SpendLedger
+
+    ledger = SpendLedger(
+        tmp_path / "spend.sqlite", Decimal("1"),
+        agent_ceiling=Decimal("0.20"), turn_ceiling=Decimal("0.10"),
+    )
+    budget = RequestBudget(
+        1000, 1, rates={"fixture/text": ModelRate(1000, 1000)}, shared_ledger=ledger,
+    )
+    model = FixtureModel("fixture/text")
+    agent = SimpleNamespace(get_chat_model=lambda: model, get_utility_model=lambda: model)
+    task = SimpleNamespace(id="job", token_budget=1000, complexity=TaskComplexity.MODERATE)
+    bind_budget(agent, task, budget, {})
+    await agent.get_chat_model().unified_call(user_message="Scrubbed")
+    await agent.get_utility_model().unified_call(user_message="Scrubbed")
+    with pytest.raises(ModelBudgetStop, match="Agent USD"):
+        await agent.get_chat_model().unified_call(user_message="Scrubbed")
+
+    rows = ledger.attribution_report()
+    assert len(rows) == 2
+    assert len({row["agent_id"] for row in rows}) == 1
+    assert len({row["turn_id"] for row in rows}) == 2
+
+
+async def test_agent_zero_turn_cap_blocks_model_dispatch(tmp_path):
+    from decimal import Decimal
+
+    from usr.plugins.parallel_swarm.swarmbudget.ledger import SpendLedger
+
+    ledger = SpendLedger(tmp_path / "spend.sqlite", Decimal("1"), turn_ceiling=Decimal("0.01"))
+    budget = RequestBudget(
+        1000, 1, rates={"fixture/text": ModelRate(1000, 1000)}, shared_ledger=ledger,
+    )
+    model = FixtureModel("fixture/text")
+    wrapped = BudgetedModel(model, budget, "job", 1000, agent_id="fixture-agent")
+    with pytest.raises(ModelBudgetStop, match="Turn USD"):
+        await wrapped.unified_call(user_message="Scrubbed")
+    assert not model.calls
+
+
+async def test_invalid_attribution_stops_agent_zero_model_before_dispatch(tmp_path):
+    from decimal import Decimal
+
+    from usr.plugins.parallel_swarm.swarmbudget.ledger import SpendLedger
+
+    path = tmp_path / "spend.sqlite"
+    budget = RequestBudget(1000, 1, shared_ledger=SpendLedger(path, Decimal("1")))
+    model = FixtureModel("fixture/text")
+    wrapped = BudgetedModel(model, budget, "", 1000, agent_id="fixture-agent")
+    with pytest.raises(ModelBudgetStop, match="Invalid budget reservation"):
+        await wrapped.unified_call(user_message="Scrubbed")
+
+    assert not model.calls
+    assert not path.exists()

@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from uuid import uuid4
 
 from ...swarmbudget import BudgetExceededError, RequestBudget
 
@@ -11,13 +12,14 @@ class ModelBudgetStop(asyncio.CancelledError):
 
 
 class BudgetedModel:
-    def __init__(self, model, budget: RequestBudget, task_id: str, task_limit: int):
+    def __init__(self, model, budget: RequestBudget, task_id: str, task_limit: int, *, agent_id=None):
         if model is None:
             raise ModelBudgetStop("No model available for the budgeted request")
         self._model = model
         self._budget = budget
         self._task_id = task_id
         self._task_limit = task_limit
+        self._agent_id = agent_id
 
     def __getattr__(self, attr):
         return getattr(self._model, attr)
@@ -53,9 +55,12 @@ class BudgetedModel:
                   if type(value) is int and value > 0]
         output = min(limits or [1024])
         try:
-            self._budget.reserve(self._task_id, self._task_limit, self.model_name, prompt, output)
+            ids = {} if self._agent_id is None else {"agent_id": self._agent_id, "turn_id": uuid4().hex}
+            self._budget.reserve(self._task_id, self._task_limit, self.model_name, prompt, output, **ids)
         except BudgetExceededError as error:
             raise ModelBudgetStop(str(error)) from error
+        except ValueError:
+            raise ModelBudgetStop("Invalid budget reservation") from None
 
         args.update(max_tokens=output, a0_retry_attempts=0, num_retries=0, n=1, explicit_caching=False)
         if settings.get("max_completion_tokens") is not None:
@@ -71,6 +76,7 @@ def bind_budget(agent, task, budget: RequestBudget, tier_models: dict[str, str])
     """Re-evaluate configured chat tiers before every turn on this subordinate."""
     original = agent.get_chat_model
     utility = agent.get_utility_model
+    agent_id = uuid4().hex if budget.shared_ledger is not None else None
 
     def revise_model(base, key):
         if base is None or not isinstance(key, str) or "/" not in key:
@@ -105,10 +111,10 @@ def bind_budget(agent, task, budget: RequestBudget, tier_models: dict[str, str])
                             or cheaper.output_per_1m > rate.output_per_1m):
                         raise ModelBudgetStop(f"No lower-rate {tier} model configured")
                     model = revise_model(base, candidate)
-        return BudgetedModel(model, budget, task.id, task.token_budget)
+        return BudgetedModel(model, budget, task.id, task.token_budget, agent_id=agent_id)
 
     def utility_model():
-        return BudgetedModel(utility(), budget, task.id, task.token_budget)
+        return BudgetedModel(utility(), budget, task.id, task.token_budget, agent_id=agent_id)
 
     agent.get_chat_model = chat
     agent.get_utility_model = utility_model

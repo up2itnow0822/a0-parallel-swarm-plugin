@@ -20,6 +20,8 @@ free_model: ""
 
 # Optional estimated USD ceiling and per-model rate overrides.
 max_cost_usd: ""
+agent_max_cost_usd: ""
+turn_max_cost_usd: ""
 model_rates: {}
 
 # Backpressure threshold (0.0-1.0) — throttle when this % of slots are active

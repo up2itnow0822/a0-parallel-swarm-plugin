@@ -64,8 +64,8 @@ class SwarmBudgetTracker:
 
     def __init__(
         self,
-        total_usd_cap: float = 5.0,
-        per_task_usd_cap: float = 1.5,
+        total_usd_cap: float | Decimal = 5.0,
+        per_task_usd_cap: float | Decimal = 1.5,
         warning_threshold_pct: float = 0.8,
         rates: dict[str, ModelRate] | None = None,
     ):
@@ -76,6 +76,8 @@ class SwarmBudgetTracker:
         if not (0.0 < warning_threshold_pct <= 1.0):
             raise ValueError("warning_threshold_pct must be in (0.0, 1.0]")
 
+        self._total_cap = Decimal(str(total_usd_cap))
+        self._task_cap = Decimal(str(per_task_usd_cap))
         self.total_usd_cap = float(total_usd_cap)
         self.per_task_usd_cap = float(per_task_usd_cap)
         self.warning_threshold_pct = float(warning_threshold_pct)
@@ -104,9 +106,9 @@ class SwarmBudgetTracker:
         ) / 1_000_000
 
     def check_reservation(self, task_id: str, cost: Decimal) -> None:
-        if self._task_spend.get(task_id, Decimal(0)) + cost > Decimal(str(self.per_task_usd_cap)):
+        if self._task_spend.get(task_id, Decimal(0)) + cost > self._task_cap:
             raise BudgetExceededError("per-task cap exceeded")
-        if self._total_spend + cost > Decimal(str(self.total_usd_cap)):
+        if self._total_spend + cost > self._total_cap:
             raise BudgetExceededError("total cap exceeded")
 
     def record_usage(

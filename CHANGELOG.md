@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.0] - Unreleased
+
+- Reserve independently against per-agent, per-turn, and total USD ceilings.
+- Keep agent, turn, task, model, and token attribution in the local SQLite ledger across restarts.
+- Require a private ledger directory and validate database and sidecar ownership, modes, and file types.
+- Use the standalone JSONL command as a pre-dispatch guard in an external harness.
+
 ## [1.1.1] - Unreleased
 
 ### Added

@@ -84,6 +84,10 @@ class SwarmDelegation(Tool):
 
             installation_cap = parse_cap(os.environ.get("SWARMBUDGET_OWNER_MAX_USD"))
             profile_cap = parse_cap(settings.get("max_cost_usd"))
+            agent_cap = parse_cap(settings.get("agent_max_cost_usd"))
+            turn_cap = parse_cap(settings.get("turn_max_cost_usd"))
+            if installation_cap is None and (agent_cap is not None or turn_cap is not None):
+                raise ValueError("Scoped ceilings require the installation ledger")
             request_cap = parse_cap(max_cost_usd)
             ceilings = [cap for cap in (installation_cap, profile_cap, request_cap) if cap is not None]
             usd_limit = float(min(ceilings)) if ceilings else None
@@ -93,7 +97,9 @@ class SwarmDelegation(Tool):
                 path = Path(os.environ.get("SWARMBUDGET_LEDGER_PATH", str(default_path)))
                 if not path.is_absolute():
                     raise ValueError("ledger path must be absolute")
-                shared_ledger = SpendLedger(path, installation_cap)
+                shared_ledger = SpendLedger(
+                    path, installation_cap, agent_ceiling=agent_cap, turn_ceiling=turn_cap,
+                )
             rates = {
                 key: ModelRate(**rate)
                 for key, rate in (settings.get("model_rates") or getattr(config, "swarm_model_rates", None) or {}).items()
