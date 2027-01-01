@@ -75,3 +75,44 @@ def test_scoped_limits_commit_atomically_across_connections(tmp_path):
     assert attempt(winner, "new-turn") == "Agent USD ceiling exhausted"
     assert attempt(loser, "new-turn") == "accepted"
     assert len(ledger.attribution_report()) == 2
+
+
+def test_rejects_symlinked_ancestor_before_creating_directories(tmp_path):
+    real = tmp_path / "real"
+    real.mkdir(mode=0o700)
+    alias = tmp_path / "alias"
+    alias.symlink_to(real, target_is_directory=True)
+    ledger = SpendLedger(alias / "new" / "private" / "spend.sqlite", Decimal("1"))
+
+    with pytest.raises(BudgetExceededError, match="ledger unavailable"):
+        ledger.reserve(Decimal("0.25"))
+
+    assert not (real / "new").exists()
+
+
+def test_creates_each_missing_directory_with_private_mode(tmp_path):
+    path = tmp_path / "first" / "second" / "spend.sqlite"
+    previous = os.umask(0o002)
+    try:
+        SpendLedger(path, Decimal("1")).reserve(Decimal("0.25"))
+    finally:
+        os.umask(previous)
+
+    assert path.stat().st_mode & 0o777 == 0o600
+    assert path.parent.stat().st_mode & 0o777 == 0o700
+    assert path.parent.parent.stat().st_mode & 0o777 == 0o700
+
+
+def test_turn_rejection_rolls_back_the_agent_debit_and_new_schema(tmp_path):
+    path = tmp_path / "spend.sqlite"
+    event = Attribution("agent", "turn", "task", "fixture/text", 1, 1)
+    ledger = SpendLedger(path, Decimal("1"), agent_ceiling=Decimal("1"), turn_ceiling=Decimal("0"))
+
+    with pytest.raises(BudgetExceededError, match="Turn USD"):
+        ledger.reserve(Decimal("1"), event)
+
+    with sqlite3.connect(path) as db:
+        assert db.execute("SELECT name FROM sqlite_master").fetchall() == []
+    healthy = SpendLedger(path, Decimal("1"), agent_ceiling=Decimal("1"), turn_ceiling=Decimal("1"))
+    healthy.reserve(Decimal("1"), event)
+    assert len(healthy.attribution_report()) == 1

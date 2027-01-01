@@ -1,5 +1,6 @@
 """Admit a request only when its full reservation fits the run and task budgets."""
 
+from decimal import Decimal
 from threading import Lock
 
 from .ledger import Attribution, SpendLedger
@@ -10,7 +11,7 @@ class RequestBudget:
     def __init__(
         self,
         max_tokens: int,
-        max_cost_usd: float | None = None,
+        max_cost_usd: float | Decimal | None = None,
         rates: dict[str, ModelRate] | None = None,
         shared_ledger: SpendLedger | None = None,
     ):

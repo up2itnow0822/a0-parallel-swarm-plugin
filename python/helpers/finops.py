@@ -59,6 +59,8 @@ class BudgetedModel:
             self._budget.reserve(self._task_id, self._task_limit, self.model_name, prompt, output, **ids)
         except BudgetExceededError as error:
             raise ModelBudgetStop(str(error)) from error
+        except ValueError:
+            raise ModelBudgetStop("Invalid budget reservation") from None
 
         args.update(max_tokens=output, a0_retry_attempts=0, num_retries=0, n=1, explicit_caching=False)
         if settings.get("max_completion_tokens") is not None:

@@ -215,3 +215,19 @@ async def test_agent_zero_turn_cap_blocks_model_dispatch(tmp_path):
     with pytest.raises(ModelBudgetStop, match="Turn USD"):
         await wrapped.unified_call(user_message="Scrubbed")
     assert not model.calls
+
+
+async def test_invalid_attribution_stops_agent_zero_model_before_dispatch(tmp_path):
+    from decimal import Decimal
+
+    from usr.plugins.parallel_swarm.swarmbudget.ledger import SpendLedger
+
+    path = tmp_path / "spend.sqlite"
+    budget = RequestBudget(1000, 1, shared_ledger=SpendLedger(path, Decimal("1")))
+    model = FixtureModel("fixture/text")
+    wrapped = BudgetedModel(model, budget, "", 1000, agent_id="fixture-agent")
+    with pytest.raises(ModelBudgetStop, match="Invalid budget reservation"):
+        await wrapped.unified_call(user_message="Scrubbed")
+
+    assert not model.calls
+    assert not path.exists()

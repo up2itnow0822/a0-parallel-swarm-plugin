@@ -69,3 +69,32 @@ def test_scoped_cli_requires_ledger(args):
     )
     assert result.returncode == 2
     assert "require --ledger" in result.stderr
+
+
+REQUEST = '{"task_id":"t","agent_id":"a","turn_id":"r","model":"fixture/text","input_tokens":20,"output_tokens":30}\n'
+
+
+@pytest.mark.parametrize("data", ["", REQUEST * 2, REQUEST + "bad json\n"])
+def test_ledger_rejects_wrong_event_count_before_reserving(tmp_path, data):
+    ledger = tmp_path / "spend.sqlite"
+    result = subprocess.run(
+        [sys.executable, "-m", "swarmbudget.cli", "--max-tokens", "100", "--max-cost-usd", "1",
+         "--ledger", str(ledger)],
+        input=data, text=True, capture_output=True, timeout=10,
+    )
+    assert result.returncode == 2
+    assert not ledger.exists()
+
+
+def test_cli_honors_decimal_ceiling_below_next_reservation(tmp_path):
+    ledger = tmp_path / "spend.sqlite"
+    rates = tmp_path / "rates.json"
+    rates.write_text(json.dumps({"fixture/text": {"input_per_1m": 1000, "output_per_1m": 1000}}))
+    result = subprocess.run(
+        [sys.executable, "-m", "swarmbudget.cli", "--max-tokens", "100",
+         "--max-cost-usd", "0.04999999999999999999", "--ledger", str(ledger), "--rates", str(rates)],
+        input=REQUEST, text=True, capture_output=True, timeout=10,
+    )
+    assert result.returncode == 1
+    assert json.loads(result.stdout)["status"] == "budget_exceeded"
+    assert not ledger.exists()

@@ -3,6 +3,7 @@
 import os
 import sqlite3
 import stat
+import sys
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from decimal import Decimal
@@ -58,30 +59,50 @@ class SpendLedger:
         finally:
             os.close(fd)
 
-    def _checked_path(self, *, create):
-        parent = self.path.parent
-        if create:
-            parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        if parent.is_symlink():
-            raise OSError("Ledger directory cannot be a symlink")
-        parent = parent.resolve(strict=True)
-        info = parent.lstat()
-        if (
-            not stat.S_ISDIR(info.st_mode)
-            or info.st_uid != os.geteuid()
-            or stat.S_IMODE(info.st_mode) != 0o700
-        ):
-            raise OSError("Ledger requires an owner-only directory")
-        # SQLite reopens the filename. Only root and the service account may
-        # replace it or its ancestors. Sticky system temp directories are safe
-        # for their root- or service-account-owned entries.
-        for ancestor in parent.parents:
-            info = ancestor.stat()
-            if info.st_uid not in (0, os.geteuid()) or (
-                info.st_mode & 0o022 and not info.st_mode & stat.S_ISVTX
+    def _checked_parent(self, *, create):
+        unresolved = self.path.parent.absolute()
+        parent = Path(unresolved.anchor)
+        # macOS supplies these root-owned aliases in normal temp paths.
+        system_aliases = {Path("/var"): "/private/var", Path("/tmp"): "/private/tmp"}
+        for part in unresolved.parts[1:]:
+            if part == "..":
+                raise OSError("Ledger path cannot contain parent traversal")
+            parent = parent / part
+            try:
+                info = parent.lstat()
+            except FileNotFoundError:
+                if not create:
+                    raise
+                parent.mkdir(mode=0o700, exist_ok=True)
+                info = parent.lstat()
+            alias = system_aliases.get(parent)
+            if (
+                alias is not None
+                and stat.S_ISLNK(info.st_mode)
+                and sys.platform == "darwin"
+                and info.st_uid == 0
+                and os.readlink(parent) in (alias, alias[1:])
+            ):
+                parent = Path(alias)
+                ancestor = parent.parent.lstat()
+                if not stat.S_ISDIR(ancestor.st_mode) or ancestor.st_uid != 0 or ancestor.st_mode & 0o022:
+                    raise OSError("Untrusted system alias target")
+                info = parent.lstat()
+            if (
+                not stat.S_ISDIR(info.st_mode)
+                or info.st_uid not in (0, os.geteuid())
+                or (info.st_mode & 0o022 and not info.st_mode & stat.S_ISVTX)
             ):
                 raise OSError("Untrusted ledger ancestor")
-        path = parent / self.path.name
+
+        info = parent.lstat()
+        if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o700:
+            raise OSError("Ledger requires an owner-only directory")
+        return parent
+
+    def _checked_path(self, *, create):
+        # SQLite reopens the filename inside the validated directory hierarchy.
+        path = self._checked_parent(create=create) / self.path.name
         self._check_file(path, os.O_RDWR | os.O_CREAT if create else os.O_RDONLY)
         for suffix in ("-journal", "-wal", "-shm"):
             try:
@@ -95,9 +116,19 @@ class SpendLedger:
         try:
             path = self._checked_path(create=create)
             mode = "rw" if create else "ro"
-            with closing(sqlite3.connect(f"{path.as_uri()}?mode={mode}", uri=True, timeout=5)) as db:
-                with db:
+            with closing(sqlite3.connect(
+                f"{path.as_uri()}?mode={mode}", uri=True, timeout=5, isolation_level=None,
+            )) as db:
+                if create:
+                    db.execute("BEGIN IMMEDIATE")
+                try:
                     yield db
+                    if create:
+                        db.execute("COMMIT")
+                except BaseException:
+                    if db.in_transaction:
+                        db.execute("ROLLBACK")
+                    raise
         except (OSError, sqlite3.Error, ArithmeticError, NotImplementedError, AttributeError):
             raise BudgetExceededError("Shared USD ledger unavailable") from None
 
@@ -114,7 +145,6 @@ class SpendLedger:
         if attribution is None and (self.agent_ceiling is not None or self.turn_ceiling is not None):
             raise BudgetExceededError("Scoped USD ceilings require agent and turn IDs")
         with self._connect(create=True) as db:
-            db.execute("BEGIN IMMEDIATE")
             db.execute("CREATE TABLE IF NOT EXISTS spend (id INTEGER PRIMARY KEY, usd TEXT NOT NULL)")
             total = self._total(db.execute("SELECT usd FROM spend WHERE id = 1").fetchone())
             if total + amount > self.ceiling:

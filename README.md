@@ -303,7 +303,9 @@ database files and SQLite sidecars must be owner-owned regular files with mode
 `0600` and one hard link. Use a trusted directory hierarchy whose write access
 is limited to the service account and system administrators. The account that
 owns the ledger must also own its parent. Workers share this trust boundary and
-must use the same ledger, IDs and cap configuration for any shared scopes.
+must use the same ledger, IDs and cap configuration for any shared scopes. Missing directories are
+created with owner-only permissions. The ledger rejects symlinked components
+except trusted macOS system temporary-directory aliases.
 Use opaque IDs and keep prompts, credentials, and customer data out of
 identifiers. The ledger keeps estimated reservations indefinitely. The product
 does not reconcile them against invoices or refund them after provider failures.
@@ -341,7 +343,7 @@ the reserved output limit to its provider. Use actual model pricing and an
 upper bound for the input tokens. Invoke the guard once per proposed request
 and use a new reservation for retries that may dispatch again. The CLI's token
 ceiling applies per invocation. Its installation, agent, and turn USD ceilings
-are enforced together in one SQLite transaction. Inspect committed attribution
+are enforced together in one SQLite transaction. Ledger admissions accept exactly one event. Inspect committed attribution
 by adding `--attribution` to the same command with empty standard input after
 the first reservation. The report includes agent, turn, task, model, token
 counts and reserved USD for each committed row. This hook is for a runner
