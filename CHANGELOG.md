@@ -3,13 +3,15 @@
 ## [1.1.1] - Unreleased
 
 ### Added
-- Package SwarmBudget as a standalone Python library and JSONL CLI with decimal cost accounting, a SQLite spend ledger, and per-agent attribution.
-- Enforce the lowest applicable request, profile, and installation spend cap before Agent Zero swarm model calls.
+- Package SwarmBudget as a standalone Python library and JSONL CLI with decimal cost accounting. The CLI checks a stream of proposed requests and returns aggregate reservations for that invocation.
+- Enforce run and task token limits and reserve estimated USD before supported Agent Zero subordinate model calls. Use the lowest configured request, profile, and installation cap, with a shared SQLite ledger for the installation-wide total.
+- Track reservations by task ID, subordinate role, and model in memory during an Agent Zero run.
 - Add a runaway-loop benchmark and regression tests for spend limits, accounting, and concurrent swarm execution.
 
 ### Release alignment
 - This entry covers the SwarmBudget implementation merged in PR #9 at `5d1bea0`. The existing `v1.1.0` release points to `38381fb`, which precedes that implementation on a separate branch.
 - Aligned the Python package, plugin manifest, and README wheel example at `1.1.1`.
+- Keep independent per-agent and per-turn USD ceilings, persistent sub-agent attribution, and external harness adapters out of the `1.1.1` release scope.
 
 ## [1.0.1] - 2026-04-03
 

@@ -272,11 +272,12 @@ python -m build --wheel
 python -m pip install dist/swarmbudget-1.1.1-py3-none-any.whl
 printf '%s\n' '{"task_id":"a","model":"openai/gpt-4o-mini","input_tokens":100,"output_tokens":20}' |
   swarmbudget --max-tokens 1000 --max-cost-usd 0.01
-python benchmarks/runaway_loop.py
+python -m benchmarks.runaway_loop
 ```
 
 The CLI reads candidate requests from standard input and exits 1 on the first
-budget rejection (2 for invalid input). The benchmark simulates request
+budget rejection (2 for invalid input). Run the benchmark from the repository
+root. It simulates request
 admission for 60 seconds with a synthetic price and makes zero provider calls.
 
 The plugin takes the lowest of the request cap, owner profile cap and
